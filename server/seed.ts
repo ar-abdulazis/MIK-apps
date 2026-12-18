@@ -2,42 +2,94 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { DEV_APP_DATA } from '../src/data/devSeed.ts';
 import { hashPassword } from './security.ts';
 
-let lastSyncedEnvPass: string | null = null;
+export interface BootstrapStateResult {
+  needsBootstrap: boolean;
+  envConfigured: boolean;
+  bootstrappedNow: boolean;
+  bootstrapError: string | null;
+}
 
-export async function ensureAdminBootstrapState(db: Pool): Promise<{ needsBootstrap: boolean; envConfigured: boolean }> {
+const BOOTSTRAP_STATE_KEY = 'admin_dev_bootstrapped';
+
+export async function ensureAdminBootstrapState(db: Pool): Promise<BootstrapStateResult> {
   const envPass = process.env.MIK_BOOTSTRAP_ADMIN_PASSWORD?.trim() || '';
   const envConfigured = envPass.length > 0;
+
+  const [stateRows] = await db.query<RowDataPacket[]>(
+    `SELECT state_value FROM system_state WHERE state_key = ? LIMIT 1`,
+    [BOOTSTRAP_STATE_KEY],
+  );
+  const alreadyRecorded = stateRows.length > 0;
 
   const [adminRows] = await db.query<RowDataPacket[]>(
     `SELECT id, login_id, password_hash, password_source FROM users WHERE role = 'admin'`,
   );
 
   const adminDev = adminRows.find((r) => r.login_id === 'admin-dev' || r.id === 'admin-dev');
+  const hasUsableAdmin = adminRows.some((r) => Boolean(r.password_hash));
+
+  // Once bootstrap has already run or admin password has been rotated, never overwrite it automatically.
+  if (adminDev && adminDev.password_source === 'user_rotated') {
+    if (!alreadyRecorded) {
+      await db.query(
+        `INSERT IGNORE INTO system_state (state_key, state_value) VALUES (?, ?)`,
+        [BOOTSTRAP_STATE_KEY, new Date().toISOString()],
+      );
+    }
+    return { needsBootstrap: false, envConfigured, bootstrappedNow: false, bootstrapError: null };
+  }
+
+  if (alreadyRecorded && adminDev && adminDev.password_hash) {
+    return { needsBootstrap: false, envConfigured, bootstrappedNow: false, bootstrapError: null };
+  }
 
   if (envConfigured) {
-    if (lastSyncedEnvPass !== envPass || !adminDev) {
+    if (envPass.length < 8 || !/[A-Za-z]/.test(envPass) || !/\d/.test(envPass)) {
+      return {
+        needsBootstrap: !hasUsableAdmin,
+        envConfigured: true,
+        bootstrappedNow: false,
+        bootstrapError: 'MIK_BOOTSTRAP_ADMIN_PASSWORD minimal 8 karakter dan mengandung kombinasi huruf serta angka.',
+      };
+    }
+
+    const shouldCreate = !adminDev;
+    const shouldOverrideLegacyFallback = Boolean(adminDev && adminDev.password_source === 'claimed_fallback');
+
+    if (shouldCreate || shouldOverrideLegacyFallback) {
       const hash = await hashPassword(envPass);
-      if (!adminDev) {
+      const joinDate = new Date().toISOString().split('T')[0];
+
+      if (shouldCreate) {
         await db.query(
-          `INSERT INTO users (id, login_id, name, email, password_hash, password_source, must_change_password, role, status, phone, join_date, last_login)
+          `INSERT IGNORE INTO users (id, login_id, name, email, password_hash, password_source, must_change_password, role, status, phone, join_date, last_login)
            VALUES (?, ?, ?, ?, ?, 'env_bootstrap', 1, 'admin', 'active', ?, ?, '-')`,
-          ['admin-dev', 'admin-dev', 'Admin Bootstrap', 'admin-dev@mik.local', hash, '081200000000', new Date().toISOString().split('T')[0]],
+          ['admin-dev', 'admin-dev', 'Admin Bootstrap', 'admin-dev@mik.local', hash, '', joinDate],
         );
-      } else if (adminDev.password_source !== 'user_rotated') {
+      } else if (adminDev) {
         await db.query(
-          `UPDATE users SET password_hash = ?, password_source = 'env_bootstrap', must_change_password = 1, status = 'active' WHERE id = ?`,
+          `UPDATE users
+           SET password_hash = ?, password_source = 'env_bootstrap', must_change_password = 1, status = 'active'
+           WHERE id = ? AND password_source = 'claimed_fallback'`,
           [hash, adminDev.id],
         );
       }
-      lastSyncedEnvPass = envPass;
+
+      await db.query(
+        `INSERT IGNORE INTO system_state (state_key, state_value) VALUES (?, ?)`,
+        [BOOTSTRAP_STATE_KEY, new Date().toISOString()],
+      );
+      return { needsBootstrap: false, envConfigured: true, bootstrappedNow: true, bootstrapError: null };
     }
-    return { needsBootstrap: false, envConfigured: true };
+
+    return { needsBootstrap: false, envConfigured: true, bootstrappedNow: false, bootstrapError: null };
   }
 
-  const hasClaimedAdmin = adminRows.some((r) => Boolean(r.password_hash));
   return {
-    needsBootstrap: !hasClaimedAdmin,
+    needsBootstrap: !hasUsableAdmin,
     envConfigured: false,
+    bootstrappedNow: false,
+    bootstrapError: null,
   };
 }
 

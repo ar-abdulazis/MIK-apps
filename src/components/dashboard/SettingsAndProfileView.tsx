@@ -264,7 +264,7 @@ export function PengaturanView({
           <div className="space-y-3">
             {(
               [
-                ['twoFactorAuth', 'Two-Factor Auth', 'Lapisan keamanan tambahan (disiapkan pada Tahap 2)'],
+                ['twoFactorAuth', 'Two-Factor Auth', 'Lapisan keamanan tambahan dengan aplikasi Authenticator TOTP'],
                 ['autoBackup', 'Backup Otomatis', 'Backup data terjadwal'],
                 ['activityLog', 'Log Aktivitas', 'Catat semua aktivitas sensitif pengguna'],
               ] as const
@@ -320,11 +320,11 @@ export function PengaturanView({
           <div className="divide-y divide-slate-100 text-xs">
             <div className="flex justify-between py-2.5">
               <span className="text-slate-500">Versi Aplikasi</span>
-              <span className="font-mono-num font-bold">v3.1.0 (Tahap 1 UI)</span>
+              <span className="font-mono-num font-bold">v3.1.0</span>
             </div>
             <div className="flex justify-between py-2.5">
               <span className="text-slate-500">Arsitektur Penyimpanan</span>
-              <span className="font-bold">MySQL (Tahap 2) + IndexedDB (Tahap 3)</span>
+              <span className="font-bold">MySQL + IndexedDB (PWA)</span>
             </div>
             <div className="flex justify-between py-2.5">
               <span className="text-slate-500">Total Data Aktif</span>

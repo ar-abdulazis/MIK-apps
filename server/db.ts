@@ -1,282 +1,289 @@
 import mysql, { type Pool } from 'mysql2/promise';
+import { runMigrations } from './migrations.ts';
 
 export interface DbStatus {
   configured: boolean;
   connected: boolean;
   database: string | null;
   error: string | null;
+  errorCode: string | null;
+  mode: 'url' | 'fields' | 'none';
+  missingVars: string[];
 }
 
 let pool: Pool | null = null;
+let poolConfigSignature: string | null = null;
 let schemaInitialized = false;
 let lastDbError: string | null = null;
+let lastDbErrorCode: string | null = null;
 
-function isMysqlConfigured(): boolean {
-  if (process.env.MYSQL_URL && process.env.MYSQL_URL.trim().length > 0) return true;
-  return Boolean(
-    process.env.MYSQL_HOST &&
-      process.env.MYSQL_HOST.trim().length > 0 &&
-      process.env.MYSQL_USER &&
-      process.env.MYSQL_USER.trim().length > 0 &&
-      process.env.MYSQL_DATABASE &&
-      process.env.MYSQL_DATABASE.trim().length > 0,
-  );
+function getMissingFieldVars(): string[] {
+  const missing: string[] = [];
+  if (!process.env.MYSQL_HOST?.trim()) missing.push('MYSQL_HOST');
+  if (!process.env.MYSQL_USER?.trim()) missing.push('MYSQL_USER');
+  if (!process.env.MYSQL_DATABASE?.trim()) missing.push('MYSQL_DATABASE');
+  return missing;
 }
 
-function getPoolOptions(): mysql.PoolOptions | null {
-  if (!isMysqlConfigured()) return null;
+function getConfigMode(): 'url' | 'fields' | 'none' {
+  if (process.env.MYSQL_URL?.trim()) return 'url';
+  if (getMissingFieldVars().length === 0) return 'fields';
+  return 'none';
+}
 
-  if (process.env.MYSQL_URL && process.env.MYSQL_URL.trim().length > 0) {
+function extractSafeDatabaseName(): string | null {
+  const rawUrl = process.env.MYSQL_URL?.trim();
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      const dbPath = parsed.pathname.replace(/^\/+/, '').trim();
+      return dbPath || null;
+    } catch {
+      return null;
+    }
+  }
+  return process.env.MYSQL_DATABASE?.trim() || null;
+}
+
+function getPoolSignature(): string {
+  const mode = getConfigMode();
+  if (mode === 'url') {
+    const raw = process.env.MYSQL_URL?.trim() || '';
+    const ssl = String(process.env.MYSQL_SSL || '').toLowerCase() === 'true';
+    return `url:${raw.length}:${ssl}`;
+  }
+  if (mode === 'fields') {
+    return [
+      'fields',
+      process.env.MYSQL_HOST?.trim() || '',
+      process.env.MYSQL_PORT?.trim() || '3306',
+      process.env.MYSQL_USER?.trim() || '',
+      process.env.MYSQL_DATABASE?.trim() || '',
+      String(process.env.MYSQL_SSL || '').toLowerCase() === 'true',
+      (process.env.MYSQL_PASSWORD || '').length,
+    ].join('|');
+  }
+  return 'none';
+}
+
+export function sanitizeDbError(err: unknown): { code: string; message: string } {
+  const rawCode =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  const code = rawCode || 'DB_ERROR';
+
+  switch (code) {
+    case 'ECONNREFUSED':
+      return {
+        code,
+        message: 'Server MySQL tidak menerima koneksi. Pastikan layanan MySQL aktif dan host/port sudah sesuai.',
+      };
+    case 'ENOTFOUND':
+      return {
+        code,
+        message: 'Host MySQL tidak ditemukan. Periksa nilai MYSQL_HOST atau MYSQL_URL di environment server.',
+      };
+    case 'ETIMEDOUT':
+    case 'ECONNRESET':
+      return {
+        code,
+        message: 'Koneksi ke MySQL melebihi batas waktu atau terputus. Periksa jaringan dan aturan firewall server.',
+      };
+    case 'ER_ACCESS_DENIED_ERROR':
+      return {
+        code,
+        message: 'Autentikasi MySQL ditolak. Periksa kecocokan MYSQL_USER dan MYSQL_PASSWORD di secret server.',
+      };
+    case 'ER_DBACCESS_DENIED_ERROR':
+      return {
+        code,
+        message: 'Pengguna MySQL tidak memiliki izin akses ke database tujuan.',
+      };
+    case 'ER_BAD_DB_ERROR':
+      return {
+        code,
+        message: 'Database tujuan belum ada di server MySQL. Buat database terlebih dahulu lalu coba lagi.',
+      };
+    case 'ER_NO_SUCH_TABLE':
+      return {
+        code,
+        message: 'Struktur tabel database belum lengkap. Jalankan migrasi server (npm run db:migrate).',
+      };
+    case 'HANDSHAKE_SSL_ERROR':
+    case 'ERR_TLS_CERT_ALTNAME_INVALID':
+    case 'UNABLE_TO_VERIFY_LEAF_SIGNATURE':
+    case 'DEPTH_ZERO_SELF_SIGNED_CERT':
+      return {
+        code,
+        message: 'Koneksi TLS/SSL MySQL gagal diverifikasi. Periksa konfigurasi MYSQL_SSL dan sertifikat server.',
+      };
+    case 'INVALID_MYSQL_URL':
+      return {
+        code,
+        message: 'Format MYSQL_URL tidak valid. Gunakan skema mysql:// dan pastikan nama database tercantum.',
+      };
+    case 'INVALID_MYSQL_PORT':
+      return {
+        code,
+        message: 'Nilai MYSQL_PORT tidak valid. Gunakan angka port antara 1 hingga 65535 (umumnya 3306).',
+      };
+    default:
+      return {
+        code,
+        message: `Gagal terhubung ke database MySQL (kode: ${code}). Periksa konfigurasi server dan status layanan MySQL.`,
+      };
+  }
+}
+
+function getPoolOptions(): { options: mysql.PoolOptions | null; error?: { code: string; message: string } } {
+  const mode = getConfigMode();
+  if (mode === 'none') {
+    const missing = getMissingFieldVars();
     return {
-      uri: process.env.MYSQL_URL.trim(),
-      waitForConnections: true,
-      connectionLimit: 10,
-      queueLimit: 0,
-      dateStrings: true,
+      options: null,
+      error: {
+        code: 'MYSQL_NOT_CONFIGURED',
+        message: `Variabel environment backend belum lengkap (${missing.join(', ')}). Anda dapat mengatur MYSQL_URL atau pasangan variabel MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, dan MYSQL_DATABASE.`,
+      },
     };
   }
 
   const useSsl = String(process.env.MYSQL_SSL || '').toLowerCase() === 'true';
+
+  if (mode === 'url') {
+    const rawUrl = process.env.MYSQL_URL!.trim();
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'mysql:' && parsed.protocol !== 'mysql2:') {
+        return { options: null, error: sanitizeDbError({ code: 'INVALID_MYSQL_URL' }) };
+      }
+      if (!parsed.pathname.replace(/^\/+/, '').trim()) {
+        return { options: null, error: sanitizeDbError({ code: 'INVALID_MYSQL_URL' }) };
+      }
+    } catch {
+      return { options: null, error: sanitizeDbError({ code: 'INVALID_MYSQL_URL' }) };
+    }
+
+    return {
+      options: {
+        uri: rawUrl,
+        waitForConnections: true,
+        connectionLimit: 10,
+        queueLimit: 0,
+        connectTimeout: 8000,
+        dateStrings: true,
+        ssl: useSsl ? { rejectUnauthorized: true } : undefined,
+      },
+    };
+  }
+
+  const portNum = Number(process.env.MYSQL_PORT || '3306');
+  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+    return { options: null, error: sanitizeDbError({ code: 'INVALID_MYSQL_PORT' }) };
+  }
+
   return {
-    host: process.env.MYSQL_HOST!.trim(),
-    port: Number(process.env.MYSQL_PORT || '3306'),
-    user: process.env.MYSQL_USER!.trim(),
-    password: process.env.MYSQL_PASSWORD || '',
-    database: process.env.MYSQL_DATABASE!.trim(),
-    waitForConnections: true,
-    connectionLimit: 10,
-    queueLimit: 0,
-    dateStrings: true,
-    ssl: useSsl ? { rejectUnauthorized: true } : undefined,
+    options: {
+      host: process.env.MYSQL_HOST!.trim(),
+      port: portNum,
+      user: process.env.MYSQL_USER!.trim(),
+      password: process.env.MYSQL_PASSWORD || '',
+      database: process.env.MYSQL_DATABASE!.trim(),
+      waitForConnections: true,
+      connectionLimit: 10,
+      queueLimit: 0,
+      connectTimeout: 8000,
+      dateStrings: true,
+      ssl: useSsl ? { rejectUnauthorized: true } : undefined,
+    },
   };
 }
 
+export async function closeDbPool(): Promise<void> {
+  if (pool) {
+    try {
+      await pool.end();
+    } catch {
+      // Ignore pool shutdown errors
+    }
+    pool = null;
+    poolConfigSignature = null;
+    schemaInitialized = false;
+  }
+}
+
 export async function getDbPool(): Promise<Pool | null> {
-  if (!isMysqlConfigured()) {
-    lastDbError = 'Variabel environment MySQL (MYSQL_HOST, MYSQL_USER, MYSQL_DATABASE) belum dikonfigurasi.';
+  const mode = getConfigMode();
+  if (mode === 'none') {
+    const missing = getMissingFieldVars();
+    lastDbErrorCode = 'MYSQL_NOT_CONFIGURED';
+    lastDbError = `Variabel environment backend belum lengkap (${missing.join(', ')}). Atur MYSQL_URL atau MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, dan MYSQL_DATABASE di secret backend.`;
     return null;
   }
 
+  const nextSig = getPoolSignature();
+  if (pool && poolConfigSignature !== nextSig) {
+    await closeDbPool();
+  }
+
   if (!pool) {
-    const opts = getPoolOptions();
-    if (!opts) return null;
-    pool = mysql.createPool(opts);
+    const built = getPoolOptions();
+    if (!built.options) {
+      lastDbErrorCode = built.error?.code || 'MYSQL_NOT_CONFIGURED';
+      lastDbError = built.error?.message || 'Konfigurasi MySQL tidak valid.';
+      return null;
+    }
+    pool = mysql.createPool(built.options);
+    poolConfigSignature = nextSig;
+    schemaInitialized = false;
   }
 
   try {
     await pool.query('SELECT 1');
     if (!schemaInitialized) {
-      await ensureSchema(pool);
+      await runMigrations(pool);
       schemaInitialized = true;
     }
     lastDbError = null;
+    lastDbErrorCode = null;
     return pool;
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal terhubung ke MySQL';
-    lastDbError = message;
+    const sanitized = sanitizeDbError(err);
+    lastDbErrorCode = sanitized.code;
+    lastDbError = sanitized.message;
+    console.error(`[mysql] Koneksi atau migrasi gagal (kode: ${sanitized.code}).`);
     return null;
   }
 }
 
 export async function getDbStatus(): Promise<DbStatus> {
-  const configured = isMysqlConfigured();
-  const dbName = process.env.MYSQL_DATABASE?.trim() || null;
-  if (!configured) {
+  const mode = getConfigMode();
+  const missingVars = mode === 'none' ? getMissingFieldVars() : [];
+  const dbName = extractSafeDatabaseName();
+
+  if (mode === 'none') {
     return {
       configured: false,
       connected: false,
       database: dbName,
-      error: 'Konfigurasi MySQL belum diisi di environment variables.',
+      error: `Variabel environment backend belum lengkap (${missingVars.join(', ')}). Atur MYSQL_URL atau MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, dan MYSQL_DATABASE pada environment/secret backend.`,
+      errorCode: 'MYSQL_NOT_CONFIGURED',
+      mode,
+      missingVars,
     };
   }
+
   const activePool = await getDbPool();
   return {
     configured: true,
     connected: Boolean(activePool),
     database: dbName,
     error: activePool ? null : lastDbError,
+    errorCode: activePool ? null : lastDbErrorCode,
+    mode,
+    missingVars: [],
   };
 }
 
 export async function ensureSchema(db: Pool): Promise<void> {
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS users (
-      id VARCHAR(64) PRIMARY KEY,
-      login_id VARCHAR(80) UNIQUE NULL,
-      name VARCHAR(150) NOT NULL,
-      email VARCHAR(190) NOT NULL UNIQUE,
-      password_hash VARCHAR(255) NULL,
-      password_source VARCHAR(32) NOT NULL DEFAULT 'user',
-      must_change_password TINYINT(1) NOT NULL DEFAULT 0,
-      role ENUM('admin', 'manager', 'investor', 'mitra') NOT NULL,
-      status ENUM('active', 'inactive', 'pending') NOT NULL DEFAULT 'pending',
-      phone VARCHAR(40) NOT NULL DEFAULT '',
-      join_date VARCHAR(20) NOT NULL,
-      last_login VARCHAR(64) NOT NULL DEFAULT '-',
-      two_factor_enabled TINYINT(1) NOT NULL DEFAULT 0,
-      totp_secret VARCHAR(128) NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS sessions (
-      id CHAR(64) PRIMARY KEY,
-      user_id VARCHAR(64) NOT NULL,
-      role ENUM('admin', 'manager', 'investor', 'mitra') NOT NULL,
-      expires_at DATETIME NOT NULL,
-      revoked_at DATETIME NULL,
-      ip_address VARCHAR(80) NULL,
-      user_agent VARCHAR(255) NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      INDEX idx_sessions_user (user_id),
-      CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS business_opportunities (
-      id VARCHAR(64) PRIMARY KEY,
-      title VARCHAR(180) NOT NULL,
-      capital_required DECIMAL(18,2) NOT NULL DEFAULT 0,
-      current_fund DECIMAL(18,2) NOT NULL DEFAULT 0,
-      est_roi VARCHAR(64) NOT NULL DEFAULT '',
-      duration VARCHAR(64) NOT NULL DEFAULT '',
-      description TEXT NOT NULL,
-      status ENUM('open', 'closed') NOT NULL DEFAULT 'open',
-      created_by VARCHAR(150) NOT NULL,
-      created_at VARCHAR(32) NOT NULL
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS investment_targets (
-      id VARCHAR(64) PRIMARY KEY,
-      name VARCHAR(180) NOT NULL,
-      goal DECIMAL(18,2) NOT NULL,
-      current_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
-      deadline VARCHAR(20) NOT NULL,
-      status ENUM('aktif', 'selesai') NOT NULL DEFAULT 'aktif',
-      allocated_to_pasar_uang DECIMAL(18,2) NOT NULL DEFAULT 0,
-      linked_opportunity VARCHAR(64) NULL,
-      created_by VARCHAR(150) NOT NULL,
-      created_at VARCHAR(32) NOT NULL
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS deposits (
-      id VARCHAR(64) PRIMARY KEY,
-      target_id VARCHAR(64) NOT NULL,
-      date VARCHAR(20) NOT NULL,
-      investor VARCHAR(150) NOT NULL,
-      user_id VARCHAR(64) NULL,
-      amount DECIMAL(18,2) NOT NULL,
-      note VARCHAR(500) NOT NULL DEFAULT '',
-      type ENUM('modal', 'dividen') NOT NULL,
-      status ENUM('verified', 'pending', 'rejected', 'reversed') NOT NULL DEFAULT 'pending',
-      reversed_from_id VARCHAR(64) NULL,
-      reversal_reason VARCHAR(500) NULL,
-      idempotency_key VARCHAR(120) UNIQUE NULL,
-      created_by_user_id VARCHAR(64) NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      INDEX idx_deposits_target (target_id),
-      INDEX idx_deposits_investor (investor)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS mitra_partners (
-      id VARCHAR(64) PRIMARY KEY,
-      user_id VARCHAR(64) NULL,
-      name VARCHAR(150) NOT NULL,
-      email VARCHAR(190) NOT NULL,
-      phone VARCHAR(40) NOT NULL DEFAULT '',
-      join_date VARCHAR(20) NOT NULL,
-      status ENUM('aktif', 'pending') NOT NULL DEFAULT 'pending',
-      total_invest DECIMAL(18,2) NOT NULL DEFAULT 0,
-      verified TINYINT(1) NOT NULL DEFAULT 0,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS operational_expenses (
-      id VARCHAR(64) PRIMARY KEY,
-      date VARCHAR(20) NOT NULL,
-      category VARCHAR(80) NOT NULL,
-      amount DECIMAL(18,2) NOT NULL,
-      note VARCHAR(500) NOT NULL DEFAULT '',
-      status ENUM('paid', 'pending', 'reversed') NOT NULL DEFAULT 'pending',
-      paid_by VARCHAR(150) NOT NULL DEFAULT '-',
-      reversed_from_id VARCHAR(64) NULL,
-      reversal_reason VARCHAR(500) NULL,
-      idempotency_key VARCHAR(120) UNIQUE NULL,
-      created_by_user_id VARCHAR(64) NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS products (
-      id VARCHAR(64) PRIMARY KEY,
-      name VARCHAR(180) NOT NULL,
-      category VARCHAR(80) NOT NULL,
-      price DECIMAL(18,2) NOT NULL DEFAULT 0,
-      stock INT NOT NULL DEFAULT 0,
-      sold INT NOT NULL DEFAULT 0,
-      revenue DECIMAL(18,2) NOT NULL DEFAULT 0,
-      status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
-      description TEXT NULL,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS documents (
-      id VARCHAR(64) PRIMARY KEY,
-      name VARCHAR(255) NOT NULL,
-      file_type VARCHAR(24) NOT NULL,
-      size_label VARCHAR(40) NOT NULL,
-      stored_filename VARCHAR(255) NULL,
-      mime_type VARCHAR(120) NULL,
-      uploaded_by VARCHAR(150) NOT NULL,
-      upload_date VARCHAR(20) NOT NULL,
-      category ENUM('Legal', 'Kontrak', 'Laporan', 'Proposal') NOT NULL,
-      status ENUM('verified', 'pending') NOT NULL DEFAULT 'pending',
-      description TEXT NOT NULL,
-      preview_content LONGTEXT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS reports (
-      id VARCHAR(64) PRIMARY KEY,
-      name VARCHAR(200) NOT NULL,
-      period VARCHAR(80) NOT NULL,
-      generated_by VARCHAR(150) NOT NULL,
-      generated_at VARCHAR(40) NOT NULL,
-      type VARCHAR(60) NOT NULL,
-      format ENUM('PDF', 'XLSX', 'CSV') NOT NULL DEFAULT 'CSV',
-      include_scope VARCHAR(80) NULL,
-      summary_text LONGTEXT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS pasar_uang_profits (
-      id VARCHAR(64) PRIMARY KEY,
-      target_id VARCHAR(64) NOT NULL,
-      date VARCHAR(20) NOT NULL,
-      amount DECIMAL(18,2) NOT NULL,
-      note VARCHAR(500) NOT NULL DEFAULT '',
-      created_at VARCHAR(40) NOT NULL,
-      INDEX idx_pu_target (target_id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS company_settings (
-      id VARCHAR(32) PRIMARY KEY,
-      payload JSON NOT NULL,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-    `CREATE TABLE IF NOT EXISTS audit_logs (
-      id VARCHAR(64) PRIMARY KEY,
-      timestamp VARCHAR(64) NOT NULL,
-      actor VARCHAR(150) NOT NULL,
-      actor_user_id VARCHAR(64) NULL,
-      role ENUM('admin', 'manager', 'investor', 'mitra') NOT NULL,
-      action VARCHAR(80) NOT NULL,
-      detail VARCHAR(600) NOT NULL,
-      ip_address VARCHAR(80) NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-  ];
-
-  for (const sql of statements) {
-    await db.query(sql);
-  }
+  await runMigrations(db);
 }

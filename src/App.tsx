@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ForcePasswordChangeModal } from './components/auth/ForcePasswordChangeModal';
 import { ToastStack } from './components/common/FeedbackUI';
 import { SyncQueueModal } from './components/common/SyncQueueModal';
 import { DashboardOverviewView } from './components/dashboard/DashboardOverviewView';
@@ -6,10 +7,12 @@ import { KatalogView, ManageTargetsView } from './components/dashboard/KatalogAn
 import { DokumenView, LapakView, LaporanView } from './components/dashboard/LapakDokumenLaporanView';
 import { ManajemenUserView, OperasionalView, RekapMitraView } from './components/dashboard/MitraOpsUsersView';
 import { KepemilikanView, SetoranView } from './components/dashboard/SetoranAndKepemilikanView';
+import { PublicContentView } from './components/dashboard/PublicContentView';
 import { PengaturanView, ProfilView } from './components/dashboard/SettingsAndProfileView';
 import { AccessDeniedView, DashboardShell } from './components/layout/DashboardShell';
 import { LandingPage } from './components/public/LandingPage';
 import { canAccessMenu, hasPermission } from './config/roles';
+import { DEFAULT_PUBLIC_CONTENT } from './data/defaultPublicContent';
 import { DEV_APP_DATA } from './data/devSeed';
 import {
   ApiError,
@@ -46,9 +49,9 @@ import {
   apiVerify2FA,
   apiVerifyDeposit,
   apiVerifyMitra,
-  bootstrapAdminAccount,
   fetchAuthStatus,
   fetchBootstrapData,
+  fetchPublicContent,
   fetchPublicSummary,
   loginUser,
   logoutUser,
@@ -68,7 +71,7 @@ import {
   updateOfflineQueueItem,
   type OfflineQueueItem,
 } from './lib/offlineDb';
-import type { MenuKey, MikAppData, ToastNotice, UserAccount } from './types/mik';
+import type { MenuKey, MikAppData, PublicContentResponse, ToastNotice, UserAccount } from './types/mik';
 
 const EMPTY_APP_DATA: MikAppData = {
   users: [],
@@ -93,6 +96,18 @@ export default function App() {
     activeMitra: 0,
     activeTargets: 0,
     recentActivities: [],
+  });
+  const [publicContentState, setPublicContentState] = useState<PublicContentResponse>({
+    content: DEFAULT_PUBLIC_CONTENT,
+    publishedVersion: 0,
+    publishedAt: null,
+    companyProfile: {
+      companyName: DEV_APP_DATA.settings.companyName,
+      email: DEV_APP_DATA.settings.email,
+      phone: DEV_APP_DATA.settings.phone,
+      address: DEV_APP_DATA.settings.address,
+      website: DEV_APP_DATA.settings.website,
+    },
   });
 
   const [authUser, setAuthUser] = useState<UserAccount | null>(null);
@@ -129,18 +144,35 @@ export default function App() {
   }, []);
 
   const loadPublicData = useCallback(async () => {
-    const cachedPublic = await loadCachedSnapshot<PublicSummaryResponse>('public:summary');
-    if (cachedPublic && !navigator.onLine) {
-      setPublicSummary(cachedPublic.data);
+    const [cachedPublic, cachedContent] = await Promise.all([
+      loadCachedSnapshot<PublicSummaryResponse>('public:summary'),
+      loadCachedSnapshot<PublicContentResponse>('public:content'),
+    ]);
+    if (!navigator.onLine) {
+      if (cachedPublic) setPublicSummary(cachedPublic.data);
+      if (cachedContent) setPublicContentState(cachedContent.data);
     }
     try {
-      const [status, summary] = await Promise.all([fetchAuthStatus(), fetchPublicSummary()]);
+      const [status, summary, publishedContent] = await Promise.all([
+        fetchAuthStatus(),
+        fetchPublicSummary(),
+        fetchPublicContent().catch(() => null),
+      ]);
       setAuthStatus(status);
       setPublicSummary(summary);
       await saveCachedSnapshot('public:summary', summary);
+      if (publishedContent && publishedContent.content) {
+        setPublicContentState(publishedContent);
+        await saveCachedSnapshot('public:content', publishedContent);
+      } else if (cachedContent) {
+        setPublicContentState(cachedContent.data);
+      }
     } catch {
       if (cachedPublic) {
         setPublicSummary(cachedPublic.data);
+      }
+      if (cachedContent) {
+        setPublicContentState(cachedContent.data);
       }
     }
   }, []);
@@ -175,6 +207,10 @@ export default function App() {
         if (err instanceof ApiError && err.status === 401) {
           handleSessionLost();
           notify('Sesi berakhir atau telah dicabut. Silakan login kembali.', 'warning');
+          return;
+        }
+        if (err instanceof ApiError && err.code === 'PASSWORD_CHANGE_REQUIRED') {
+          setMustChangePassword(true);
           return;
         }
         if (targetUserId) {
@@ -382,11 +418,16 @@ export default function App() {
       if (!res.token || !res.user) {
         return { ok: false, message: res.message || 'Login gagal.' };
       }
+      const needsPwRotate = Boolean(res.mustChangePassword);
       setAuthToken(res.token);
       setAuthUser(res.user);
-      setMustChangePassword(Boolean(res.mustChangePassword));
+      setMustChangePassword(needsPwRotate);
       setCurrentMenu('dashboard');
       const uid = String(res.user.id);
+      if (needsPwRotate) {
+        notify('Login pertama berhasil. Wajib ganti kata sandi awal sebelum melanjutkan.', 'warning');
+        return { ok: true, message: 'Wajib ganti kata sandi awal.' };
+      }
       await refreshAppData(uid);
       await reloadQueueState(uid);
       notify(`Selamat datang, ${res.user.name}.`, 'success');
@@ -396,16 +437,6 @@ export default function App() {
         return { ok: false, requires2FA: true, message: err.message };
       }
       return { ok: false, message: err instanceof Error ? err.message : 'Login gagal.' };
-    }
-  };
-
-  const handleBootstrapAdmin = async (payload: { name: string; email: string; password: string }) => {
-    try {
-      const res = await bootstrapAdminAccount(payload);
-      await loadPublicData();
-      return { ok: true, message: res.message };
-    } catch (err) {
-      return { ok: false, message: err instanceof Error ? err.message : 'Aktivasi admin gagal.' };
     }
   };
 
@@ -873,12 +904,30 @@ export default function App() {
           />
         );
 
+      case 'konten-publik':
+        return (
+          <PublicContentView
+            isOnline={isOnline}
+            canEditCompanySettings={currentRole === 'admin'}
+            totalCapital={publicSummary.totalCapital}
+            activeMitra={publicSummary.activeMitra}
+            activeTargets={publicSummary.activeTargets}
+            recentActivities={publicSummary.recentActivities}
+            onOpenCompanySettings={() => setCurrentMenu('pengaturan')}
+            onPublishedChange={loadPublicData}
+            onNotify={notify}
+          />
+        );
+
       case 'pengaturan':
         return (
           <PengaturanView
             data={data}
             onUpdateSettings={(next) =>
-              void runOnlineMutation(() => apiUpdateSettings(next).then(() => undefined), 'Pengaturan sistem tersimpan.')
+              void runOnlineMutation(async () => {
+                await apiUpdateSettings(next);
+                await loadPublicData();
+              }, 'Pengaturan sistem tersimpan.')
             }
             onImportJson={() => ({
               ok: false,
@@ -977,11 +1026,36 @@ export default function App() {
           activities={publicSummary.recentActivities}
           isOnline={isOnline}
           authStatus={authStatus}
+          content={publicContentState.content}
+          companyProfile={publicContentState.companyProfile}
           onRefreshPublic={loadPublicData}
           onLogin={handleLogin}
-          onBootstrapAdmin={handleBootstrapAdmin}
           onRegisterUser={handleRegisterUser}
           onNotify={notify}
+        />
+      ) : mustChangePassword ? (
+        <ForcePasswordChangeModal
+          user={authUser}
+          onChangePassword={async (currentPassword, newPassword) => {
+            if (!isOnline) {
+              return { ok: false, message: 'Perubahan kata sandi wajib dilakukan saat online.' };
+            }
+            try {
+              const res = await apiChangePassword({ currentPassword, newPassword });
+              setMustChangePassword(false);
+              const uid = String(authUser.id);
+              await refreshAppData(uid);
+              await reloadQueueState(uid);
+              notify(res.message, 'success');
+              return { ok: true, message: res.message };
+            } catch (err) {
+              return {
+                ok: false,
+                message: err instanceof Error ? err.message : 'Gagal memperbarui kata sandi.',
+              };
+            }
+          }}
+          onLogout={() => void handleLogout()}
         />
       ) : (
         <DashboardShell
@@ -1008,7 +1082,7 @@ export default function App() {
         </DashboardShell>
       )}
 
-      {authUser && (
+      {authUser && !mustChangePassword && (
         <SyncQueueModal
           open={syncModalOpen}
           onClose={() => setSyncModalOpen(false)}

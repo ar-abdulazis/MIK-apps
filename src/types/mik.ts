@@ -12,6 +12,7 @@ export type MenuKey =
   | 'dokumen'
   | 'laporan'
   | 'kepemilikan'
+  | 'konten-publik'
   | 'pengaturan'
   | 'profil';
 
@@ -24,7 +25,8 @@ export type ResourceKey =
   | 'opportunities'
   | 'documents'
   | 'products'
-  | 'reports';
+  | 'reports'
+  | 'public_content';
 
 export type PermissionAction = 'create' | 'read' | 'update' | 'delete' | 'approve' | 'export' | 'download';
 
@@ -201,3 +203,210 @@ export interface MikAppData {
   settings: CompanySettings;
   auditLogs: AuditLogEntry[];
 }
+
+export type PublicSectionId = 'features' | 'how-it-works' | 'live-feed' | 'faq' | 'contact' | 'cta';
+
+export type PublicButtonAction = 'register' | 'login' | 'demo' | 'external' | 'anchor';
+
+export type PublicFeatureIcon =
+  | 'chart'
+  | 'users'
+  | 'trending'
+  | 'shield'
+  | 'wallet'
+  | 'rocket'
+  | 'globe'
+  | 'check'
+  | 'layers';
+
+export interface PublicButtonConfig {
+  label: string;
+  action: PublicButtonAction;
+  url?: string;
+}
+
+export interface PublicNavLink {
+  id: string;
+  label: string;
+  href: string;
+}
+
+export interface PublicFeatureItem {
+  id: string;
+  icon: PublicFeatureIcon;
+  title: string;
+  description: string;
+}
+
+export interface PublicHowItWorksStep {
+  id: string;
+  num: string;
+  title: string;
+  description: string;
+}
+
+export interface PublicFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface PublicFooterLink {
+  id: string;
+  label: string;
+  kind: 'anchor' | 'external' | 'modal';
+  target: string;
+}
+
+export interface PublicFooterGroup {
+  id: string;
+  title: string;
+  links: PublicFooterLink[];
+}
+
+export interface PublicPolicyPage {
+  title: string;
+  body: string;
+}
+
+export type PublicPolicyKey =
+  | 'demo'
+  | 'forgot'
+  | 'harga'
+  | 'faq'
+  | 'tentang'
+  | 'blog'
+  | 'kontak'
+  | 'privacy'
+  | 'terms';
+
+export interface PublicCompanyProfile {
+  companyName: string;
+  email: string;
+  phone: string;
+  address: string;
+  website: string;
+}
+
+export interface PublicContent {
+  identity: {
+    appName: string;
+    tagline: string;
+    logoUrl: string;
+    logoAlt: string;
+    metaTitle: string;
+    metaDescription: string;
+    useCompanyNameFromSettings: boolean;
+  };
+  navbar: {
+    links: PublicNavLink[];
+    loginLabel: string;
+    registerLabel: string;
+  };
+  hero: {
+    visible: boolean;
+    headingPrefix: string;
+    typedWords: string[];
+    headingMiddle: string;
+    headingHighlight: string;
+    subtitle: string;
+    imageUrl: string;
+    imageAlt: string;
+    primaryButton: PublicButtonConfig;
+    secondaryButton: PublicButtonConfig;
+    tertiaryButton: PublicButtonConfig;
+    showStats: boolean;
+    statsLabels: {
+      capital: string;
+      mitra: string;
+      targets: string;
+    };
+  };
+  sectionOrder: PublicSectionId[];
+  features: {
+    visible: boolean;
+    title: string;
+    subtitle: string;
+    items: PublicFeatureItem[];
+  };
+  howItWorks: {
+    visible: boolean;
+    title: string;
+    subtitle: string;
+    steps: PublicHowItWorksStep[];
+  };
+  liveFeed: {
+    visible: boolean;
+    title: string;
+    refreshLabel: string;
+    emptyText: string;
+  };
+  faq: {
+    visible: boolean;
+    title: string;
+    subtitle: string;
+    items: PublicFaqItem[];
+  };
+  contact: {
+    visible: boolean;
+    title: string;
+    subtitle: string;
+    useCompanySettings: boolean;
+    email: string;
+    phone: string;
+    address: string;
+    website: string;
+    whatsapp: string;
+    note: string;
+  };
+  cta: {
+    visible: boolean;
+    title: string;
+    subtitle: string;
+    button: PublicButtonConfig;
+    imageUrl: string;
+    imageAlt: string;
+  };
+  floatingCta: {
+    visible: boolean;
+    text: string;
+    button: PublicButtonConfig;
+  };
+  footer: {
+    description: string;
+    copyright: string;
+    showBackToTop: boolean;
+    groups: PublicFooterGroup[];
+  };
+  policies: Record<PublicPolicyKey, PublicPolicyPage>;
+}
+
+export interface PublicContentVersionSummary {
+  id: string;
+  versionNumber: number;
+  status: 'published' | 'restored';
+  summary: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface PublicContentAdminResponse {
+  draft: PublicContent;
+  published: PublicContent;
+  publishedVersion: number;
+  draftUpdatedAt: string | null;
+  draftUpdatedBy: string | null;
+  publishedAt: string | null;
+  publishedBy: string | null;
+  hasUnpublishedChanges: boolean;
+  versions: PublicContentVersionSummary[];
+  companyProfile: PublicCompanyProfile;
+}
+
+export interface PublicContentResponse {
+  content: PublicContent;
+  publishedVersion: number;
+  publishedAt: string | null;
+  companyProfile: PublicCompanyProfile;
+}
+

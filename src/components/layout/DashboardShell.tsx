@@ -5,6 +5,7 @@ import {
   Building2,
   Cog,
   FolderOpen,
+  Globe,
   HandHeart,
   LogOut,
   Menu,
@@ -54,6 +55,7 @@ const MENU_ICONS: Record<MenuKey, ReactNode> = {
   lapak: <Store className="h-4 w-4" />,
   dokumen: <FolderOpen className="h-4 w-4" />,
   laporan: <BarChart3 className="h-4 w-4" />,
+  'konten-publik': <Globe className="h-4 w-4" />,
   pengaturan: <Cog className="h-4 w-4" />,
   profil: <UserCircle className="h-4 w-4" />,
 };

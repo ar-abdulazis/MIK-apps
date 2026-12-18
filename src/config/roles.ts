@@ -23,6 +23,7 @@ export const ROLE_CONFIG: Record<UserRole, RoleDefinition> = {
       'dokumen',
       'laporan',
       'kepemilikan',
+      'konten-publik',
       'pengaturan',
       'profil',
     ],
@@ -36,12 +37,13 @@ export const ROLE_CONFIG: Record<UserRole, RoleDefinition> = {
       documents: ['create', 'read', 'update', 'delete'],
       products: ['create', 'read', 'update', 'delete'],
       reports: ['create', 'read', 'export', 'download', 'delete'],
+      public_content: ['create', 'read', 'update', 'approve'],
     },
   },
   manager: {
     name: 'Manager',
     level: 80,
-    menus: ['dashboard', 'katalog', 'setoran', 'operasional', 'laporan', 'kepemilikan', 'profil'],
+    menus: ['dashboard', 'katalog', 'setoran', 'operasional', 'laporan', 'kepemilikan', 'konten-publik', 'profil'],
     permissions: {
       targets: ['read'],
       deposits: ['create', 'read', 'update'],
@@ -49,6 +51,7 @@ export const ROLE_CONFIG: Record<UserRole, RoleDefinition> = {
       operational: ['create', 'read', 'update'],
       opportunities: ['read', 'create'],
       reports: ['read', 'export', 'download'],
+      public_content: ['read', 'update', 'approve'],
     },
   },
   investor: {
@@ -98,6 +101,12 @@ export const MENU_DEFINITIONS: Record<MenuKey, MenuDefinition> = {
   lapak: { key: 'lapak', title: 'Lapak', desc: 'Manajemen produk dan inventory', section: 'other', hasBadge: true },
   dokumen: { key: 'dokumen', title: 'Dokumen', desc: 'Arsip dokumen legal dan kontrak', section: 'other' },
   laporan: { key: 'laporan', title: 'Laporan', desc: 'Analisis dan export data', section: 'other' },
+  'konten-publik': {
+    key: 'konten-publik',
+    title: 'Konten Halaman Publik',
+    desc: 'Kelola draf, pratinjau, publikasi, dan riwayat landing page',
+    section: 'other',
+  },
   pengaturan: { key: 'pengaturan', title: 'Pengaturan', desc: 'Konfigurasi sistem dan preferensi', section: 'other' },
   profil: { key: 'profil', title: 'Profil Saya', desc: 'Kelola data pribadi dan keamanan', section: 'other' },
 };

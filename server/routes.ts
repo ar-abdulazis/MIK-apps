@@ -4,11 +4,15 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import multer from 'multer';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { hasPermission } from '../src/config/roles.ts';
+import { DEFAULT_PUBLIC_CONTENT } from '../src/data/defaultPublicContent.ts';
 import { DEV_APP_DATA } from '../src/data/devSeed.ts';
+import { validateAndNormalizePublicContent } from '../src/lib/publicContentValidation.ts';
 import type {
   CompanySettings,
   MikAppData,
   PermissionAction,
+  PublicCompanyProfile,
+  PublicContent,
   ResourceKey,
   UserAccount,
   UserRole,
@@ -42,6 +46,34 @@ if (!fs.existsSync(UPLOAD_DIR)) {
 }
 
 const ALLOWED_EXTS = new Set(['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.png', '.jpg', '.jpeg', '.txt', '.csv']);
+
+const PUBLIC_MEDIA_DIR = path.resolve(UPLOAD_DIR, 'public-media');
+if (!fs.existsSync(PUBLIC_MEDIA_DIR)) {
+  fs.mkdirSync(PUBLIC_MEDIA_DIR, { recursive: true });
+}
+
+const ALLOWED_PUBLIC_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const ALLOWED_PUBLIC_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+const publicMediaUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, PUBLIC_MEDIA_DIR),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      const safeExt = ALLOWED_PUBLIC_IMAGE_EXTS.has(ext) ? ext : '.png';
+      cb(null, `pub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}${safeExt}`);
+    },
+  }),
+  limits: { fileSize: 3 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (!ALLOWED_PUBLIC_IMAGE_EXTS.has(ext) || !ALLOWED_PUBLIC_IMAGE_MIMES.has(file.mimetype)) {
+      cb(new Error('Format gambar tidak didukung. Gunakan PNG, JPG, JPEG, atau WebP (maks. 3 MB).'));
+      return;
+    }
+    cb(null, true);
+  },
+});
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -103,14 +135,29 @@ async function writeAudit(
   );
 }
 
-async function ensureDbReady(): Promise<{ db: Pool | null; needsBootstrap: boolean; envConfigured: boolean }> {
+async function ensureDbReady(): Promise<{
+  db: Pool | null;
+  needsBootstrap: boolean;
+  envConfigured: boolean;
+  bootstrapError: string | null;
+}> {
   const db = await getDbPool();
   if (!db) {
-    return { db: null, needsBootstrap: false, envConfigured: false };
+    return {
+      db: null,
+      needsBootstrap: false,
+      envConfigured: Boolean(process.env.MIK_BOOTSTRAP_ADMIN_PASSWORD?.trim()),
+      bootstrapError: null,
+    };
   }
   const boot = await ensureAdminBootstrapState(db);
   await seedDevelopmentDataIfEnabled(db, false);
-  return { db, ...boot };
+  return {
+    db,
+    needsBootstrap: boot.needsBootstrap,
+    envConfigured: boot.envConfigured,
+    bootstrapError: boot.bootstrapError,
+  };
 }
 
 function mapUserRow(row: RowDataPacket): AuthUser {
@@ -160,6 +207,16 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
   const user = mapUserRow(rows[0]);
   if (user.status !== 'active') {
     res.status(403).json({ error: 'Akun Anda tidak aktif.' });
+    return;
+  }
+
+  // Enforce mandatory password rotation on first login before accessing any business API.
+  const allowedPathsWhileMustChange = new Set(['/auth/me', '/auth/logout', '/profile/change-password']);
+  if (user.mustChangePassword && !allowedPathsWhileMustChange.has(req.path)) {
+    res.status(403).json({
+      error: 'Anda wajib mengganti kata sandi awal sebelum mengakses fitur aplikasi.',
+      code: 'PASSWORD_CHANGE_REQUIRED',
+    });
     return;
   }
 
@@ -389,8 +446,11 @@ export function createApiRouter(): express.Router {
       ok: true,
       mysqlConfigured: status.configured,
       mysqlConnected: status.connected,
+      configMode: status.mode,
+      missingVars: status.missingVars,
       database: status.database,
       dbError: status.error,
+      dbErrorCode: status.errorCode,
       nodeEnv: process.env.NODE_ENV || 'development',
     });
   });
@@ -401,19 +461,27 @@ export function createApiRouter(): express.Router {
       res.json({
         mysqlConfigured: status.configured,
         mysqlConnected: false,
+        configMode: status.mode,
+        missingVars: status.missingVars,
         needsBootstrap: false,
         envBootstrapConfigured: Boolean(process.env.MIK_BOOTSTRAP_ADMIN_PASSWORD?.trim()),
+        bootstrapError: null,
         dbError: status.error,
+        dbErrorCode: status.errorCode,
       });
       return;
     }
-    const { needsBootstrap, envConfigured } = await ensureDbReady();
+    const { needsBootstrap, envConfigured, bootstrapError } = await ensureDbReady();
     res.json({
       mysqlConfigured: true,
       mysqlConnected: true,
+      configMode: status.mode,
+      missingVars: [],
       needsBootstrap,
       envBootstrapConfigured: envConfigured,
+      bootstrapError,
       dbError: null,
+      dbErrorCode: null,
     });
   });
 
@@ -456,53 +524,11 @@ export function createApiRouter(): express.Router {
     });
   });
 
-  router.post('/auth/bootstrap-admin', async (req, res) => {
-    const ip = getClientIp(req);
-    const limit = checkRateLimit(`bootstrap:${ip}`, 5, 15 * 60 * 1000);
-    if (!limit.allowed) {
-      res.status(429).json({ error: `Terlalu banyak percobaan. Coba lagi dalam ${limit.retryAfterSec} detik.` });
-      return;
-    }
-
-    const ready = await ensureDbReady();
-    if (!ready.db) {
-      res.status(503).json({ error: 'Database MySQL belum terhubung.' });
-      return;
-    }
-    if (!ready.needsBootstrap || ready.envConfigured) {
-      res.status(409).json({ error: 'Akun admin awal sudah diklaim atau dikonfigurasi melalui server.' });
-      return;
-    }
-
-    const name = String(req.body?.name || 'Administrator MIK').trim();
-    const email = String(req.body?.email || 'admin@mik.local').trim().toLowerCase();
-    const password = String(req.body?.password || '');
-
-    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      res.status(400).json({ error: 'Nama dan email admin harus valid.' });
-      return;
-    }
-    if (!isStrongPassword(password)) {
-      res.status(400).json({ error: 'Kata sandi minimal 8 karakter dengan huruf dan angka.' });
-      return;
-    }
-
-    const hash = await hashPassword(password);
-    await ready.db.query(
-      `INSERT INTO users (id, login_id, name, email, password_hash, password_source, must_change_password, role, status, phone, join_date, last_login)
-       VALUES ('admin-dev', 'admin-dev', ?, ?, ?, 'claimed_fallback', 0, 'admin', 'active', '081200000000', ?, '-')
-       ON DUPLICATE KEY UPDATE
-         name = VALUES(name),
-         email = VALUES(email),
-         password_hash = VALUES(password_hash),
-         password_source = 'claimed_fallback',
-         must_change_password = 0,
-         status = 'active'`,
-      [name, email, hash, new Date().toISOString().split('T')[0]],
-    );
-
-    await writeAudit(ready.db, name, 'admin-dev', 'admin', 'BOOTSTRAP_ADMIN', `Klaim akun admin awal (${email})`, ip);
-    res.status(201).json({ ok: true, message: 'Admin awal berhasil diaktifkan. Silakan login.' });
+  router.post('/auth/bootstrap-admin', async (_req, res) => {
+    res.status(403).json({
+      error:
+        'Aktivasi admin melalui browser dinonaktifkan. Atur secret MIK_BOOTSTRAP_ADMIN_PASSWORD pada environment backend lalu jalankan migrasi (npm run db:migrate) atau mulai ulang server untuk membuat akun admin-dev satu kali.',
+    });
   });
 
   router.post('/auth/register', async (req, res) => {
@@ -716,6 +742,11 @@ export function createApiRouter(): express.Router {
     const newPassword = String(req.body?.newPassword || '');
     if (!isStrongPassword(newPassword)) {
       res.status(400).json({ error: 'Kata sandi baru minimal 8 karakter dengan kombinasi huruf dan angka.' });
+      return;
+    }
+
+    if (currentPassword === newPassword) {
+      res.status(400).json({ error: 'Kata sandi baru tidak boleh sama dengan kata sandi saat ini.' });
       return;
     }
 
@@ -1603,6 +1634,362 @@ export function createApiRouter(): express.Router {
     await writeAudit(db, user.name, String(user.id), user.role, 'RESET_DEV_SEED', 'Reset dataset development', getClientIp(req));
     res.json({ ok: true });
   });
+
+  // Public Content CMS helpers
+  async function loadPublicCompanyProfile(db: Pool): Promise<PublicCompanyProfile> {
+    const [settingRows] = await db.query<RowDataPacket[]>(
+      `SELECT payload FROM company_settings WHERE id = 'default' LIMIT 1`,
+    );
+    let parsed: Partial<CompanySettings> = DEV_APP_DATA.settings;
+    if (settingRows.length > 0 && settingRows[0].payload) {
+      const raw = settingRows[0].payload;
+      parsed = typeof raw === 'string' ? (JSON.parse(raw) as Partial<CompanySettings>) : (raw as Partial<CompanySettings>);
+    }
+    return {
+      companyName: String(parsed.companyName || DEFAULT_PUBLIC_CONTENT.identity.appName),
+      email: String(parsed.email || DEFAULT_PUBLIC_CONTENT.contact.email),
+      phone: String(parsed.phone || ''),
+      address: String(parsed.address || ''),
+      website: String(parsed.website || ''),
+    };
+  }
+
+  function parseStoredContent(raw: unknown): PublicContent {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return validateAndNormalizePublicContent(parsed).content;
+    } catch {
+      return DEFAULT_PUBLIC_CONTENT;
+    }
+  }
+
+  async function ensurePublicContentState(db: Pool): Promise<RowDataPacket> {
+    const [rows] = await db.query<RowDataPacket[]>(`SELECT * FROM public_content_state WHERE id = 'default' LIMIT 1`);
+    if (rows.length > 0) return rows[0];
+
+    const initialJson = JSON.stringify(DEFAULT_PUBLIC_CONTENT);
+    const nowLabel = new Date().toLocaleString('id-ID');
+    await db.query(
+      `INSERT IGNORE INTO public_content_state (id, draft_json, published_json, published_version, draft_updated_at, draft_updated_by, published_at, published_by)
+       VALUES ('default', ?, ?, 1, ?, 'Sistem (Bawaan)', ?, 'Sistem (Bawaan)')`,
+      [initialJson, initialJson, nowLabel, nowLabel],
+    );
+    await db.query(
+      `INSERT IGNORE INTO public_content_versions (id, version_number, status, summary, content_json, created_by, created_by_user_id, created_at)
+       VALUES ('PCV-INIT-1', 1, 'published', 'Konten awal landing page MIK Apps', ?, 'Sistem (Bawaan)', NULL, ?)`,
+      [initialJson, nowLabel],
+    );
+    const [created] = await db.query<RowDataPacket[]>(`SELECT * FROM public_content_state WHERE id = 'default' LIMIT 1`);
+    return created[0];
+  }
+
+  // Public endpoint: published landing page content only (never draft!)
+  router.get('/public/content', async (_req, res) => {
+    const fallbackProfile: PublicCompanyProfile = {
+      companyName: DEV_APP_DATA.settings.companyName,
+      email: DEV_APP_DATA.settings.email,
+      phone: DEV_APP_DATA.settings.phone,
+      address: DEV_APP_DATA.settings.address,
+      website: DEV_APP_DATA.settings.website,
+    };
+    const db = await getDbPool();
+    if (!db) {
+      res.json({
+        content: DEFAULT_PUBLIC_CONTENT,
+        publishedVersion: 0,
+        publishedAt: null,
+        companyProfile: fallbackProfile,
+      });
+      return;
+    }
+    const [stateRow, companyProfile] = await Promise.all([
+      ensurePublicContentState(db),
+      loadPublicCompanyProfile(db),
+    ]);
+    res.json({
+      content: parseStoredContent(stateRow.published_json),
+      publishedVersion: Number(stateRow.published_version || 1),
+      publishedAt: stateRow.published_at ? String(stateRow.published_at) : null,
+      companyProfile,
+    });
+  });
+
+  // Public image serving with strict path confinement
+  router.get('/public/media/:filename', async (req, res) => {
+    const rawName = String(req.params.filename || '');
+    if (!/^pub-[a-zA-Z0-9._-]+\.(png|jpg|jpeg|webp)$/.test(rawName)) {
+      res.status(400).json({ error: 'Nama berkas gambar tidak valid.' });
+      return;
+    }
+    const resolved = path.resolve(PUBLIC_MEDIA_DIR, rawName);
+    if (!resolved.startsWith(PUBLIC_MEDIA_DIR + path.sep) || !fs.existsSync(resolved)) {
+      res.status(404).json({ error: 'Gambar tidak ditemukan.' });
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.sendFile(resolved);
+  });
+
+  // Admin / Manager CMS endpoints
+  router.get('/public-content/admin', requireAuth, requirePerm('public_content', 'read'), async (_req, res) => {
+    const db = await getDbPool();
+    if (!db) return void res.status(503).json({ error: 'Database MySQL belum terhubung.' });
+
+    const [stateRow, companyProfile, [versionRows]] = await Promise.all([
+      ensurePublicContentState(db),
+      loadPublicCompanyProfile(db),
+      db.query<RowDataPacket[]>(
+        `SELECT id, version_number, status, summary, created_by, created_at
+         FROM public_content_versions
+         ORDER BY version_number DESC, created_ts DESC
+         LIMIT 30`,
+      ),
+    ]);
+
+    const draft = parseStoredContent(stateRow.draft_json);
+    const published = parseStoredContent(stateRow.published_json);
+    res.json({
+      draft,
+      published,
+      publishedVersion: Number(stateRow.published_version || 1),
+      draftUpdatedAt: stateRow.draft_updated_at ? String(stateRow.draft_updated_at) : null,
+      draftUpdatedBy: stateRow.draft_updated_by ? String(stateRow.draft_updated_by) : null,
+      publishedAt: stateRow.published_at ? String(stateRow.published_at) : null,
+      publishedBy: stateRow.published_by ? String(stateRow.published_by) : null,
+      hasUnpublishedChanges: JSON.stringify(draft) !== JSON.stringify(published),
+      versions: versionRows.map((v) => ({
+        id: String(v.id),
+        versionNumber: Number(v.version_number),
+        status: v.status === 'restored' ? 'restored' : 'published',
+        summary: String(v.summary || ''),
+        createdBy: String(v.created_by || '-'),
+        createdAt: String(v.created_at || ''),
+      })),
+      companyProfile,
+    });
+  });
+
+  router.put('/public-content/draft', requireAuth, requirePerm('public_content', 'update'), async (req: AuthedRequest, res) => {
+    const db = await getDbPool();
+    const user = req.authUser!;
+    if (!db) return void res.status(503).json({ error: 'Database MySQL belum terhubung.' });
+
+    const validated = validateAndNormalizePublicContent(req.body?.content);
+    if (!validated.ok) {
+      return void res.status(400).json({
+        error: validated.errors[0] || 'Beberapa kolom wajib belum valid.',
+        errors: validated.errors,
+      });
+    }
+
+    await ensurePublicContentState(db);
+    const nowLabel = new Date().toLocaleString('id-ID');
+    await db.query(
+      `UPDATE public_content_state
+       SET draft_json = ?, draft_updated_at = ?, draft_updated_by = ?
+       WHERE id = 'default'`,
+      [JSON.stringify(validated.content), nowLabel, user.name],
+    );
+    await writeAudit(
+      db,
+      user.name,
+      String(user.id),
+      user.role,
+      'SAVE_PUBLIC_CONTENT_DRAFT',
+      'Menyimpan draf konten halaman publik',
+      getClientIp(req),
+    );
+    res.json({ ok: true, content: validated.content, draftUpdatedAt: nowLabel, draftUpdatedBy: user.name });
+  });
+
+  router.post('/public-content/publish', requireAuth, requirePerm('public_content', 'approve'), async (req: AuthedRequest, res) => {
+    const db = await getDbPool();
+    const user = req.authUser!;
+    if (!db) return void res.status(503).json({ error: 'Database MySQL belum terhubung.' });
+
+    const summary = String(req.body?.summary || '').trim().slice(0, 240) || 'Pembaruan konten halaman publik';
+    const hasInlineContent = req.body?.content && typeof req.body.content === 'object';
+
+    const conn = await db.getConnection();
+    try {
+      await conn.beginTransaction();
+      await ensurePublicContentState(db);
+      const [rows] = await conn.query<RowDataPacket[]>(
+        `SELECT * FROM public_content_state WHERE id = 'default' FOR UPDATE`,
+      );
+      const current = rows[0];
+      const sourceContent = hasInlineContent ? req.body.content : parseStoredContent(current.draft_json);
+      const validated = validateAndNormalizePublicContent(sourceContent);
+      if (!validated.ok) {
+        await conn.rollback();
+        return void res.status(400).json({
+          error: validated.errors[0] || 'Konten belum memenuhi validasi untuk diterbitkan.',
+          errors: validated.errors,
+        });
+      }
+
+      const nextVersion = Number(current.published_version || 0) + 1;
+      const nowLabel = new Date().toLocaleString('id-ID');
+      const serialized = JSON.stringify(validated.content);
+
+      await conn.query(
+        `UPDATE public_content_state
+         SET draft_json = ?, published_json = ?, published_version = ?, draft_updated_at = ?, draft_updated_by = ?, published_at = ?, published_by = ?
+         WHERE id = 'default'`,
+        [serialized, serialized, nextVersion, nowLabel, user.name, nowLabel, user.name],
+      );
+
+      const versionId = `PCV-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      await conn.query(
+        `INSERT INTO public_content_versions (id, version_number, status, summary, content_json, created_by, created_by_user_id, created_at)
+         VALUES (?, ?, 'published', ?, ?, ?, ?, ?)`,
+        [versionId, nextVersion, summary, serialized, user.name, String(user.id), nowLabel],
+      );
+
+      await writeAudit(
+        conn,
+        user.name,
+        String(user.id),
+        user.role,
+        'PUBLISH_PUBLIC_CONTENT',
+        `Menerbitkan versi v${nextVersion}: ${summary}`,
+        getClientIp(req),
+      );
+      await conn.commit();
+      res.json({ ok: true, publishedVersion: nextVersion, publishedAt: nowLabel, versionId });
+    } catch (err) {
+      await conn.rollback();
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menerbitkan konten halaman publik.' });
+    } finally {
+      conn.release();
+    }
+  });
+
+  router.post('/public-content/versions/:id/restore', requireAuth, requirePerm('public_content', 'approve'), async (req: AuthedRequest, res) => {
+    const db = await getDbPool();
+    const user = req.authUser!;
+    if (!db) return void res.status(503).json({ error: 'Database MySQL belum terhubung.' });
+
+    const publishImmediately = Boolean(req.body?.publishImmediately);
+    const conn = await db.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [verRows] = await conn.query<RowDataPacket[]>(
+        `SELECT * FROM public_content_versions WHERE id = ? LIMIT 1`,
+        [req.params.id],
+      );
+      if (verRows.length === 0) {
+        await conn.rollback();
+        return void res.status(404).json({ error: 'Versi riwayat konten tidak ditemukan.' });
+      }
+      const targetVersion = verRows[0];
+      const restoredContent = parseStoredContent(targetVersion.content_json);
+      const serialized = JSON.stringify(restoredContent);
+      const nowLabel = new Date().toLocaleString('id-ID');
+
+      const [stateRows] = await conn.query<RowDataPacket[]>(
+        `SELECT published_version FROM public_content_state WHERE id = 'default' FOR UPDATE`,
+      );
+      const nextVersion = Number(stateRows[0]?.published_version || 0) + 1;
+
+      if (publishImmediately) {
+        await conn.query(
+          `UPDATE public_content_state
+           SET draft_json = ?, published_json = ?, published_version = ?, draft_updated_at = ?, draft_updated_by = ?, published_at = ?, published_by = ?
+           WHERE id = 'default'`,
+          [serialized, serialized, nextVersion, nowLabel, user.name, nowLabel, user.name],
+        );
+        const newId = `PCV-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        await conn.query(
+          `INSERT INTO public_content_versions (id, version_number, status, summary, content_json, created_by, created_by_user_id, created_at)
+           VALUES (?, ?, 'restored', ?, ?, ?, ?, ?)`,
+          [
+            newId,
+            nextVersion,
+            `Dipulihkan & diterbitkan dari v${targetVersion.version_number}`,
+            serialized,
+            user.name,
+            String(user.id),
+            nowLabel,
+          ],
+        );
+        await writeAudit(
+          conn,
+          user.name,
+          String(user.id),
+          user.role,
+          'RESTORE_PUBLIC_CONTENT',
+          `Pulihkan & terbitkan ulang versi v${targetVersion.version_number} sebagai v${nextVersion}`,
+          getClientIp(req),
+        );
+      } else {
+        await conn.query(
+          `UPDATE public_content_state
+           SET draft_json = ?, draft_updated_at = ?, draft_updated_by = ?
+           WHERE id = 'default'`,
+          [serialized, nowLabel, user.name],
+        );
+        await writeAudit(
+          conn,
+          user.name,
+          String(user.id),
+          user.role,
+          'RESTORE_PUBLIC_CONTENT_DRAFT',
+          `Pulihkan versi v${targetVersion.version_number} ke draf`,
+          getClientIp(req),
+        );
+      }
+
+      await conn.commit();
+      res.json({
+        ok: true,
+        publishImmediately,
+        restoredFromVersion: Number(targetVersion.version_number),
+        publishedVersion: publishImmediately ? nextVersion : Number(stateRows[0]?.published_version || 1),
+      });
+    } catch (err) {
+      await conn.rollback();
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memulihkan versi konten.' });
+    } finally {
+      conn.release();
+    }
+  });
+
+  router.post(
+    '/public-content/media',
+    requireAuth,
+    requirePerm('public_content', 'update'),
+    publicMediaUpload.single('file'),
+    async (req: AuthedRequest, res) => {
+      const db = await getDbPool();
+      const user = req.authUser!;
+      if (!db) return void res.status(503).json({ error: 'Database MySQL belum terhubung.' });
+      if (!req.file) return void res.status(400).json({ error: 'Berkas gambar wajib dipilih.' });
+
+      const id = `PM-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      await db.query(
+        `INSERT INTO public_media (id, stored_filename, original_name, mime_type, size_bytes, uploaded_by)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [id, req.file.filename, req.file.originalname.slice(0, 240), req.file.mimetype, req.file.size, user.name],
+      );
+      await writeAudit(
+        db,
+        user.name,
+        String(user.id),
+        user.role,
+        'UPLOAD_PUBLIC_MEDIA',
+        `Unggah gambar halaman publik (${req.file.originalname})`,
+        getClientIp(req),
+      );
+      res.status(201).json({
+        ok: true,
+        id,
+        filename: req.file.filename,
+        url: `/api/public/media/${req.file.filename}`,
+      });
+    },
+  );
 
   return router;
 }

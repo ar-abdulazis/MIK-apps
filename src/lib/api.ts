@@ -3,6 +3,9 @@ import type {
   CompanySettings,
   DocumentRecord,
   MikAppData,
+  PublicContent,
+  PublicContentAdminResponse,
+  PublicContentResponse,
   UserAccount,
   UserRole,
 } from '../types/mik';
@@ -20,9 +23,13 @@ export function getAuthToken(): string | null {
 export interface AuthStatusResponse {
   mysqlConfigured: boolean;
   mysqlConnected: boolean;
+  configMode?: 'url' | 'fields' | 'none';
+  missingVars?: string[];
   needsBootstrap: boolean;
   envBootstrapConfigured: boolean;
+  bootstrapError?: string | null;
   dbError: string | null;
+  dbErrorCode?: string | null;
 }
 
 export interface PublicSummaryResponse {
@@ -35,9 +42,11 @@ export interface PublicSummaryResponse {
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -63,7 +72,8 @@ async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T>
 
   if (!res.ok) {
     const message = typeof json.error === 'string' ? json.error : `Permintaan gagal (${res.status})`;
-    throw new ApiError(message, res.status);
+    const code = typeof json.code === 'string' ? json.code : undefined;
+    throw new ApiError(message, res.status, code);
   }
   return json as unknown as T;
 }
@@ -81,13 +91,6 @@ export function fetchAuthStatus() {
 
 export function fetchPublicSummary() {
   return apiRequest<PublicSummaryResponse>('/api/public/summary');
-}
-
-export function bootstrapAdminAccount(payload: { name: string; email: string; password: string }) {
-  return apiRequest<{ ok: boolean; message: string }>('/api/auth/bootstrap-admin', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
 }
 
 export function registerPublicUser(payload: {
@@ -387,3 +390,57 @@ export function apiUpdateSettings(settings: CompanySettings) {
 export function apiResetDevSeed() {
   return apiRequest<{ ok: boolean }>('/api/admin/reset-dev-seed', { method: 'POST' });
 }
+
+export function fetchPublicContent() {
+  return apiRequest<PublicContentResponse>('/api/public/content');
+}
+
+export function fetchPublicContentAdmin() {
+  return apiRequest<PublicContentAdminResponse>('/api/public-content/admin');
+}
+
+export function apiSavePublicContentDraft(content: PublicContent) {
+  return apiRequest<{
+    ok: boolean;
+    content: PublicContent;
+    draftUpdatedAt: string;
+    draftUpdatedBy: string;
+  }>('/api/public-content/draft', {
+    method: 'PUT',
+    body: JSON.stringify({ content }),
+  });
+}
+
+export function apiPublishPublicContent(content: PublicContent, summary: string) {
+  return apiRequest<{
+    ok: boolean;
+    publishedVersion: number;
+    publishedAt: string;
+    versionId: string;
+  }>('/api/public-content/publish', {
+    method: 'POST',
+    body: JSON.stringify({ content, summary }),
+  });
+}
+
+export function apiRestorePublicContentVersion(versionId: string, publishImmediately: boolean) {
+  return apiRequest<{
+    ok: boolean;
+    publishImmediately: boolean;
+    restoredFromVersion: number;
+    publishedVersion: number;
+  }>(`/api/public-content/versions/${encodeURIComponent(versionId)}/restore`, {
+    method: 'POST',
+    body: JSON.stringify({ publishImmediately }),
+  });
+}
+
+export function apiUploadPublicMedia(file: File) {
+  const form = new FormData();
+  form.append('file', file);
+  return apiRequest<{ ok: boolean; id: string; filename: string; url: string }>('/api/public-content/media', {
+    method: 'POST',
+    body: form,
+  });
+}
+
