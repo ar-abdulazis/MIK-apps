@@ -1,0 +1,1498 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes">
+    <meta name="theme-color" content="#6366F1">
+    <meta name="description" content="Platform manajemen investasi kemitraan dengan dashboard real-time, transparan, dan mudah digunakan.">
+    <meta name="keywords" content="investasi, kemitraan, modal usaha, manajemen investasi">
+    
+    <!-- Open Graph -->
+    <meta property="og:title" content="MIK Apps - Manajemen Investasi Kemitraan">
+    <meta property="og:description" content="Kelola investasi kemitraan dengan mudah">
+    <meta property="og:type" content="website">
+    
+    <title>MIK Apps - Kelola Investasi Kemitraan dengan Mudah</title>
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            overflow-x: hidden;
+            min-height: 100vh;
+        }
+
+        /* Navbar */
+        .navbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            padding: 1rem 5%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 1000;
+            box-shadow: 0 2px 20px rgba(0,0,0,0.1);
+        }
+
+        .logo a {
+            font-size: 1.8rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-decoration: none;
+            cursor: pointer;
+        }
+
+        .nav-right {
+            display: flex;
+            align-items: center;
+            gap: 2rem;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .nav-links a {
+            text-decoration: none;
+            color: #4a5568;
+            font-weight: 600;
+            padding: 0.75rem 1.2rem;
+            border-radius: 50px;
+            transition: all 0.3s;
+            font-size: 0.95rem;
+            cursor: pointer;
+        }
+
+        .nav-links a:hover {
+            background: rgba(102, 126, 234, 0.1);
+            color: #667eea;
+            transform: translateY(-1px);
+        }
+
+        .nav-buttons {
+            display: flex;
+            gap: 1rem;
+        }
+
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border-radius: 50px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            border: none;
+            font-size: 1rem;
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 2px solid #667eea;
+            color: #667eea;
+        }
+
+        .btn-outline:hover {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 15px 30px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-large {
+            padding: 1rem 2.5rem;
+            font-size: 1.1rem;
+        }
+
+        .mobile-menu-btn {
+            display: none;
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            color: #667eea;
+            cursor: pointer;
+            padding: 0.5rem;
+            transition: all 0.3s;
+        }
+
+        .mobile-menu-btn:hover {
+            transform: scale(1.1);
+        }
+
+        /* Hero Section */
+        .hero {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            padding: 100px 5% 60px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        #particles-js {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        .hero-content {
+            position: relative;
+            z-index: 2;
+            max-width: 800px;
+            color: white;
+        }
+
+        .hero h1 {
+            font-size: 4rem;
+            font-weight: 800;
+            line-height: 1.2;
+            margin-bottom: 1.5rem;
+        }
+
+        .hero .highlight {
+            background: linear-gradient(135deg, #ffd700 0%, #ffaa00 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .hero p {
+            font-size: 1.2rem;
+            margin-bottom: 2rem;
+            opacity: 0.9;
+        }
+
+        .cta-group {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 3rem;
+        }
+
+        /* Live Stats */
+        .live-stats {
+            display: flex;
+            gap: 3rem;
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+            padding: 2rem;
+            border-radius: 20px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        .stat {
+            text-align: center;
+        }
+
+        .stat .counter {
+            font-size: 2.5rem;
+            font-weight: 800;
+            display: block;
+            color: #ffd700;
+        }
+
+        .stat span:last-child {
+            font-size: 0.9rem;
+            opacity: 0.8;
+        }
+
+        /* Features Section */
+        .features {
+            padding: 5rem 5%;
+            background: white;
+        }
+
+        .section-title {
+            text-align: center;
+            font-size: 2.5rem;
+            margin-bottom: 3rem;
+            color: #2d3748;
+        }
+
+        .feature-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 2rem;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .feature-card {
+            padding: 2rem;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            text-align: center;
+            transition: transform 0.3s;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-10px);
+        }
+
+        .feature-icon {
+            width: 80px;
+            height: 80px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 1.5rem;
+            color: white;
+            font-size: 2rem;
+        }
+
+        .feature-card h3 {
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+            color: #2d3748;
+        }
+
+        .feature-card p {
+            color: #718096;
+            line-height: 1.6;
+        }
+
+        /* How It Works */
+        .how-it-works {
+            padding: 5rem 5%;
+            background: #f7fafc;
+        }
+
+        .steps {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 2rem;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .step {
+            text-align: center;
+            position: relative;
+        }
+
+        .step-number {
+            width: 60px;
+            height: 60px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            font-weight: 800;
+            margin: 0 auto 1.5rem;
+        }
+
+        /* Live Feed */
+        .live-feed {
+            padding: 5rem 5%;
+            background: white;
+        }
+
+        .feed-container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: #f7fafc;
+            border-radius: 20px;
+            padding: 2rem;
+            min-height: 200px;
+        }
+
+        .feed-item {
+            padding: 1rem;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .feed-item:last-child {
+            border-bottom: none;
+        }
+
+        .feed-icon {
+            width: 40px;
+            height: 40px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+        }
+
+        .feed-content {
+            flex: 1;
+        }
+
+        .feed-date {
+            font-size: 0.8rem;
+            color: #a0aec0;
+        }
+
+        /* CTA Section */
+        .cta-section {
+            padding: 5rem 5%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            text-align: center;
+        }
+
+        .cta-content h2 {
+            font-size: 2.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .cta-content p {
+            font-size: 1.2rem;
+            margin-bottom: 2rem;
+            opacity: 0.9;
+        }
+
+        /* Footer */
+        footer {
+            background: #1a202c;
+            color: white;
+            padding: 3rem 5% 1rem;
+        }
+
+        .footer-content {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 2rem;
+            max-width: 1200px;
+            margin: 0 auto 2rem;
+        }
+
+        .footer-logo {
+            font-size: 1.5rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 1rem;
+        }
+
+        .footer-links a {
+            color: #a0aec0;
+            text-decoration: none;
+            display: block;
+            margin-bottom: 0.5rem;
+            transition: color 0.3s;
+        }
+
+        .footer-links a:hover {
+            color: white;
+        }
+
+        .copyright {
+            text-align: center;
+            padding-top: 2rem;
+            border-top: 1px solid #2d3748;
+            color: #a0aec0;
+        }
+
+        /* Floating CTA */
+        .floating-cta {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            background: white;
+            padding: 1rem 2rem;
+            border-radius: 50px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            z-index: 100;
+            transform: translateY(150%);
+            transition: transform 0.3s;
+        }
+
+        .floating-cta.show {
+            transform: translateY(0);
+        }
+
+        .floating-cta p {
+            color: #2d3748;
+            font-weight: 600;
+        }
+
+        /* Back to Top */
+        .back-to-top {
+            position: fixed;
+            bottom: 2rem;
+            left: 2rem;
+            width: 50px;
+            height: 50px;
+            background: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            cursor: pointer;
+            z-index: 100;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s;
+            color: #667eea;
+            font-size: 1.2rem;
+            border: none;
+        }
+
+        .back-to-top.show {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .back-to-top:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 15px 40px rgba(0,0,0,0.3);
+        }
+
+        /* Loading Spinner */
+        .loading-spinner {
+            text-align: center;
+            padding: 2rem;
+            color: #94a3b8;
+        }
+
+        .loading-spinner i {
+            font-size: 2rem;
+            margin-bottom: 0.5rem;
+            display: block;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Modal */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 2000;
+            align-items: center;
+            justify-content: center;
+            overflow-y: auto;
+            padding: 1rem;
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 2rem;
+            border-radius: 20px;
+            width: 100%;
+            max-width: 450px;
+            max-height: 90vh;
+            overflow-y: auto;
+            position: relative;
+            animation: modalSlideIn 0.3s ease;
+        }
+
+        @keyframes modalSlideIn {
+            from {
+                transform: translateY(-20px);
+                opacity: 0;
+            }
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .modal-content h2 {
+            margin-bottom: 1.5rem;
+            color: #2d3748;
+        }
+
+        .form-group {
+            margin-bottom: 1.2rem;
+            position: relative;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            color: #4a5568;
+            font-weight: 500;
+        }
+
+        .form-group input,
+        .form-group select {
+            width: 100%;
+            padding: 1rem;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            font-size: 1rem;
+            transition: border-color 0.3s;
+        }
+
+        .form-group input:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .password-wrapper {
+            position: relative;
+        }
+
+        .toggle-password {
+            position: absolute;
+            right: 1rem;
+            top: 50%;
+            transform: translateY(-50%);
+            cursor: pointer;
+            color: #a0aec0;
+            transition: color 0.3s;
+        }
+
+        .toggle-password:hover {
+            color: #667eea;
+        }
+
+        .modal-footer {
+            margin-top: 1.5rem;
+            text-align: center;
+        }
+
+        .modal-footer a {
+            color: #667eea;
+            text-decoration: none;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .modal-footer a:hover {
+            text-decoration: underline;
+        }
+
+        .close-modal {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: #a0aec0;
+            transition: color 0.3s;
+        }
+
+        .close-modal:hover {
+            color: #667eea;
+        }
+
+        .separator {
+            display: flex;
+            align-items: center;
+            text-align: center;
+            margin: 1.5rem 0;
+            color: #a0aec0;
+        }
+
+        .separator::before,
+        .separator::after {
+            content: '';
+            flex: 1;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .separator span {
+            padding: 0 1rem;
+        }
+
+        .btn-block {
+            width: 100%;
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        .demo-info {
+            padding: 0.75rem;
+            background: #f7fafc;
+            border-radius: 10px;
+            font-size: 0.9rem;
+            color: #718096;
+            margin-bottom: 1rem;
+        }
+
+        .demo-info strong {
+            color: #4a5568;
+        }
+
+        /* Responsive */
+        @media (max-width: 992px) {
+            .nav-right {
+                display: none;
+                width: 100%;
+                flex-direction: column;
+                gap: 1rem;
+                padding: 1rem 0;
+                background: white;
+                border-radius: 0 0 20px 20px;
+                box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+                position: absolute;
+                top: 100%;
+                left: 0;
+                right: 0;
+                z-index: 1000;
+                animation: slideDown 0.3s ease;
+            }
+
+            .nav-right.show {
+                display: flex;
+            }
+
+            .nav-links {
+                flex-direction: column;
+                width: 100%;
+                padding: 0 1rem;
+            }
+
+            .nav-links a {
+                text-align: center;
+                width: 100%;
+                padding: 1rem;
+                border-radius: 10px;
+            }
+
+            .nav-buttons {
+                width: 100%;
+                flex-direction: column;
+                padding: 0 1rem;
+                gap: 0.5rem;
+            }
+
+            .nav-buttons .btn {
+                width: 100%;
+                margin: 0;
+            }
+
+            .mobile-menu-btn {
+                display: block;
+            }
+
+            .hero h1 {
+                font-size: 2.5rem;
+            }
+
+            .live-stats {
+                flex-direction: column;
+                gap: 1rem;
+            }
+
+            .cta-group {
+                flex-direction: column;
+            }
+
+            .btn-large {
+                width: 100%;
+            }
+
+            .floating-cta {
+                left: 1rem;
+                right: 1rem;
+                bottom: 1rem;
+                flex-direction: column;
+                text-align: center;
+            }
+
+            .back-to-top {
+                bottom: 1rem;
+                left: 1rem;
+            }
+
+            .form-row {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .navbar {
+                padding: 0.75rem 1rem;
+            }
+
+            .logo a {
+                font-size: 1.3rem;
+            }
+
+            .hero {
+                padding: 80px 1rem 40px;
+            }
+
+            .hero h1 {
+                font-size: 2rem;
+            }
+
+            .hero p {
+                font-size: 1rem;
+            }
+
+            .live-stats .stat .counter {
+                font-size: 2rem;
+            }
+        }
+
+        @keyframes slideDown {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Navbar -->
+    <nav class="navbar">
+        <div class="logo">
+            <a href="#" onclick="scrollToTop()">MIK Apps</a>
+        </div>
+        <button class="mobile-menu-btn" onclick="toggleMobileMenu()">
+            <i class="fas fa-bars"></i>
+        </button>
+        <div class="nav-right" id="navRight">
+            <div class="nav-links">
+                <a href="#features" onclick="closeMobileMenu()">Fitur</a>
+                <a href="#how-it-works" onclick="closeMobileMenu()">Cara Kerja</a>
+                <a href="#live-feed" onclick="closeMobileMenu()">Aktivitas</a>
+            </div>
+            <div class="nav-buttons" id="navButtons">
+                <button class="btn btn-outline" onclick="showModal('login')">Login</button>
+                <button class="btn btn-primary" onclick="showModal('register')">Daftar</button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section class="hero">
+        <div id="particles-js"></div>
+        <div class="hero-content">
+            <h1>Kelola <span class="typed-text"></span> <br>dengan <span class="highlight">Mudah</span></h1>
+            <p>Platform all-in-one untuk manajemen investasi kemitraan yang transparan dan real-time.</p>
+            <div class="cta-group">
+                <button class="btn btn-primary btn-large" onclick="showModal('register')">
+                    Mulai Gratis
+                </button>
+                <button class="btn btn-outline btn-large" onclick="watchDemo()">
+                    <i class="fas fa-play"></i> Tonton Demo
+                </button>
+            </div>
+            <div class="live-stats" id="liveStats">
+                <div class="stat">
+                    <span class="counter" id="totalCapital">0</span>
+                    <span>Modal Terkelola</span>
+                </div>
+                <div class="stat">
+                    <span class="counter" id="activeMitra">0</span>
+                    <span>Mitra Aktif</span>
+                </div>
+                <div class="stat">
+                    <span class="counter" id="activeTargets">0</span>
+                    <span>Proyek Aktif</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Features Section -->
+    <section id="features" class="features">
+        <h2 class="section-title">Fitur Unggulan</h2>
+        <div class="feature-grid">
+            <div class="feature-card">
+                <div class="feature-icon">
+                    <i class="fas fa-chart-pie"></i>
+                </div>
+                <h3>Dashboard Real-time</h3>
+                <p>Pantau semua investasi dan kemitraan dalam satu tampilan yang intuitif.</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">
+                    <i class="fas fa-users"></i>
+                </div>
+                <h3>Manajemen Mitra</h3>
+                <p>Kelola data mitra, kepemilikan saham, dan riwayat transaksi dengan mudah.</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">
+                    <i class="fas fa-chart-line"></i>
+                </div>
+                <h3>Target Investasi</h3>
+                <p>Tentukan target, pantau progress, dan alokasikan dana ke berbagai peluang.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- How It Works -->
+    <section id="how-it-works" class="how-it-works">
+        <h2 class="section-title">Cara Kerja</h2>
+        <div class="steps">
+            <div class="step">
+                <div class="step-number">1</div>
+                <h3>Daftar Akun</h3>
+                <p>Buat akun gratis, pilih peran sebagai admin atau investor.</p>
+            </div>
+            <div class="step">
+                <div class="step-number">2</div>
+                <h3>Setor Modal</h3>
+                <p>Setorkan modal ke target investasi yang tersedia.</p>
+            </div>
+            <div class="step">
+                <div class="step-number">3</div>
+                <h3>Pantau Progress</h3>
+                <p>Pantau perkembangan investasi secara real-time.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Live Feed -->
+    <section id="live-feed" class="live-feed">
+        <h2 class="section-title">Aktivitas Terkini</h2>
+        <div class="feed-container" id="feedContainer">
+            <div class="loading-spinner">
+                <i class="fas fa-spinner"></i>
+                <span>Memuat aktivitas...</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- CTA Section -->
+    <section class="cta-section">
+        <div class="cta-content">
+            <h2>Siap Kelola Investasi Kemitraan?</h2>
+            <p>Bergabung dengan ratusan mitra yang sudah menggunakan MIK Apps</p>
+            <button class="btn btn-primary btn-large" onclick="showModal('register')">
+                Daftar Sekarang - Gratis!
+            </button>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer>
+        <div class="footer-content">
+            <div>
+                <div class="footer-logo">MIK Apps</div>
+                <p style="color: #a0aec0;">Manajemen Investasi Kemitraan</p>
+            </div>
+            <div class="footer-links">
+                <h4>Produk</h4>
+                <a href="#features">Fitur</a>
+                <a href="#" onclick="showComingSoon()">Harga</a>
+                <a href="#" onclick="showComingSoon()">FAQ</a>
+            </div>
+            <div class="footer-links">
+                <h4>Perusahaan</h4>
+                <a href="#" onclick="showComingSoon()">Tentang</a>
+                <a href="#" onclick="showComingSoon()">Blog</a>
+                <a href="#" onclick="showComingSoon()">Kontak</a>
+            </div>
+            <div class="footer-links">
+                <h4>Legal</h4>
+                <a href="#" onclick="showComingSoon()">Privacy</a>
+                <a href="#" onclick="showComingSoon()">Terms</a>
+            </div>
+        </div>
+        <div class="copyright">
+            © 2024 MIK Apps. All rights reserved.
+        </div>
+    </footer>
+
+    <!-- Floating CTA -->
+    <div class="floating-cta" id="floatingCTA">
+        <p>🚀 Mulai gratis, tidak perlu kartu kredit</p>
+        <button class="btn btn-primary" onclick="showModal('register')">Daftar</button>
+    </div>
+
+    <!-- Back to Top -->
+    <button class="back-to-top" id="backToTop" onclick="scrollToTop()">
+        <i class="fas fa-arrow-up"></i>
+    </button>
+
+    <!-- Login Modal -->
+    <div id="loginModal" class="modal">
+        <div class="modal-content">
+            <button class="close-modal" onclick="hideModal('login')">&times;</button>
+            <h2>Login ke MIK Apps</h2>
+            
+            <form id="loginForm" onsubmit="handleLogin(event)">
+                <div class="form-group">
+                    <label for="loginEmail">Email</label>
+                    <input type="email" id="loginEmail" placeholder="Masukkan email" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="loginPassword">Password</label>
+                    <div class="password-wrapper">
+                        <input type="password" id="loginPassword" placeholder="Masukkan password" required>
+                        <i class="fas fa-eye toggle-password" onclick="togglePassword('loginPassword')"></i>
+                    </div>
+                </div>
+                
+                <div style="text-align: right; margin-bottom: 1rem;">
+                    <a href="#" onclick="forgotPassword()" style="color: #667eea; text-decoration: none; font-size: 0.9rem;">Lupa Password?</a>
+                </div>
+                
+                <div class="demo-info">
+                    <strong>Akun Demo:</strong><br>
+                    admin@mik.com / admin123
+                </div>
+                
+                <button type="submit" class="btn btn-primary btn-block" id="loginButton">
+                    <i class="fas fa-spinner fa-spin" style="display: none;"></i>
+                    Login
+                </button>
+            </form>
+            
+            <div class="separator">
+                <span>atau</span>
+            </div>
+            
+            <div class="modal-footer">
+                <p>Belum punya akun? <a onclick="switchModal('register')">Daftar Sekarang</a></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Register Modal -->
+    <div id="registerModal" class="modal">
+        <div class="modal-content">
+            <button class="close-modal" onclick="hideModal('register')">&times;</button>
+            <h2>Daftar Akun Baru</h2>
+            
+            <form id="registerForm" onsubmit="handleRegister(event)">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="registerFirstName">Nama Depan</label>
+                        <input type="text" id="registerFirstName" placeholder="Nama depan" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="registerLastName">Nama Belakang</label>
+                        <input type="text" id="registerLastName" placeholder="Nama belakang">
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="registerEmail">Email</label>
+                    <input type="email" id="registerEmail" placeholder="Masukkan email" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="registerPhone">Nomor Telepon</label>
+                    <input type="tel" id="registerPhone" placeholder="08xxxxxxxxxx" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="registerRole">Daftar Sebagai</label>
+                    <select id="registerRole">
+                        <option value="investor">Investor</option>
+                        <option value="mitra">Mitra Usaha</option>
+                        <option value="admin">Admin (Perusahaan)</option>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label for="registerPassword">Password</label>
+                    <div class="password-wrapper">
+                        <input type="password" id="registerPassword" placeholder="Min. 8 karakter" required>
+                        <i class="fas fa-eye toggle-password" onclick="togglePassword('registerPassword')"></i>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="registerConfirmPassword">Konfirmasi Password</label>
+                    <div class="password-wrapper">
+                        <input type="password" id="registerConfirmPassword" placeholder="Masukkan ulang password" required>
+                        <i class="fas fa-eye toggle-password" onclick="togglePassword('registerConfirmPassword')"></i>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label style="display: flex; align-items: center; gap: 0.5rem;">
+                        <input type="checkbox" id="registerTerms" required>
+                        <span style="font-size: 0.9rem;">Saya setuju dengan <a href="#">Syarat & Ketentuan</a></span>
+                    </label>
+                </div>
+                
+                <button type="submit" class="btn btn-primary btn-block" id="registerButton">
+                    <i class="fas fa-spinner fa-spin" style="display: none;"></i>
+                    Daftar
+                </button>
+            </form>
+            
+            <div class="separator">
+                <span>atau</span>
+            </div>
+            
+            <div class="modal-footer">
+                <p>Sudah punya akun? <a onclick="switchModal('login')">Login</a></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/particles.js/2.0.0/particles.min.js"></script>
+    <script src="https://unpkg.com/typed.js@2.1.0/dist/typed.umd.js"></script>
+    
+    <script>
+        // ==================== KONFIGURASI API ====================
+        // Ganti dengan URL web app Anda setelah deploy
+        const API_URL = 'https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec';
+        
+        // Mode development - gunakan data dummy jika API tidak bisa diakses
+        const DEV_MODE = true;
+
+        // ==================== API CALL ====================
+        async function callAPI(action, params = {}) {
+            try {
+                const url = new URL(API_URL);
+                url.searchParams.append('action', action);
+                
+                Object.keys(params).forEach(key => {
+                    url.searchParams.append(key, params[key]);
+                });
+                
+                const response = await fetch(url.toString(), {
+                    method: 'GET',
+                    mode: 'cors'
+                });
+                
+                if (!response.ok) {
+                    throw new Error('HTTP error: ' + response.status);
+                }
+                
+                return await response.json();
+            } catch (error) {
+                console.error('API Error:', error);
+                
+                // Fallback ke data dummy
+                if (DEV_MODE) {
+                    return getDummyData(action, params);
+                }
+                
+                return { success: false, message: error.message };
+            }
+        }
+
+        function getDummyData(action, params) {
+            const dummyData = {
+                getPublicStats: {
+                    success: true,
+                    data: {
+                        totalCapital: 12500000,
+                        activeMitra: 234,
+                        activeTargets: 45,
+                        recentActivities: [
+                            { text: 'Investor baru bergabung: Budi Santoso', date: '2 menit lalu' },
+                            { text: 'Target "Modal Usaha Kuliner" mencapai 75%', date: '15 menit lalu' },
+                            { text: 'Pembagian dividen untuk mitra', date: '1 jam lalu' },
+                            { text: 'Proyek "Ekspansi Cabang" mencapai 50%', date: '2 jam lalu' },
+                            { text: 'Setoran modal baru Rp 5.000.000', date: '3 jam lalu' }
+                        ]
+                    }
+                },
+                loginUser: {
+                    success: true,
+                    user: {
+                        id: 'USR-' + Date.now(),
+                        name: 'Admin Utama',
+                        email: params.email || 'admin@mik.com',
+                        role: 'admin',
+                        status: 'active'
+                    }
+                }
+            };
+            
+            return dummyData[action] || { success: false, message: 'Data tidak ditemukan' };
+        }
+
+        // ==================== SESSION MANAGEMENT ====================
+        function checkSession() {
+            const isLoggedIn = localStorage.getItem('isLoggedIn') === 'true';
+            if (isLoggedIn) {
+                // Jika sudah login, redirect ke dashboard
+                window.location.href = 'dashboard.html';
+                return true;
+            }
+            return false;
+        }
+
+        // Cek session saat halaman dimuat
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', checkSession);
+        } else {
+            checkSession();
+        }
+
+        // ==================== LOAD PUBLIC STATS ====================
+        async function loadPublicStats() {
+            try {
+                const result = await callAPI('getPublicStats');
+                
+                if (result.success) {
+                    const data = result.data;
+                    animateCounter('totalCapital', 0, data.totalCapital, 2000);
+                    animateCounter('activeMitra', 0, data.activeMitra, 2000);
+                    animateCounter('activeTargets', 0, data.activeTargets, 2000);
+                    updateFeed(data.recentActivities);
+                } else {
+                    console.error('Gagal memuat statistik:', result.message);
+                }
+            } catch (error) {
+                console.error('Error loading stats:', error);
+            }
+        }
+
+        function animateCounter(elementId, start, end, duration) {
+            const element = document.getElementById(elementId);
+            if (!element) return;
+            
+            let startTimestamp = null;
+            const step = (timestamp) => {
+                if (!startTimestamp) startTimestamp = timestamp;
+                const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+                const value = Math.floor(progress * (end - start) + start);
+                element.innerHTML = formatNumber(value);
+                if (progress < 1) {
+                    window.requestAnimationFrame(step);
+                }
+            };
+            window.requestAnimationFrame(step);
+        }
+
+        function formatNumber(num) {
+            if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+            if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+            return num.toString();
+        }
+
+        function updateFeed(activities) {
+            const container = document.getElementById('feedContainer');
+            if (!activities || activities.length === 0) {
+                container.innerHTML = '<p style="text-align: center; color: #718096;">Belum ada aktivitas</p>';
+                return;
+            }
+            
+            container.innerHTML = activities.map(activity => `
+                <div class="feed-item">
+                    <div class="feed-icon">
+                        <i class="fas fa-exchange-alt"></i>
+                    </div>
+                    <div class="feed-content">
+                        <p>${activity.text}</p>
+                        <span class="feed-date">${activity.date}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // ==================== AUTHENTICATION ====================
+        async function handleLogin(event) {
+            event.preventDefault();
+            
+            const email = document.getElementById('loginEmail').value;
+            const password = document.getElementById('loginPassword').value;
+            
+            const button = document.getElementById('loginButton');
+            const spinner = button.querySelector('.fa-spinner');
+            
+            // Show loading
+            button.disabled = true;
+            spinner.style.display = 'inline-block';
+            button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Memproses...';
+            
+            try {
+                const result = await callAPI('loginUser', { email, password });
+                
+                if (result.success) {
+                    localStorage.setItem('isLoggedIn', 'true');
+                    localStorage.setItem('userData', JSON.stringify(result.user));
+                    localStorage.setItem('userRole', result.user.role);
+                    
+                    hideModal('login');
+                    window.location.href = 'dashboard.html';
+                } else {
+                    alert(result.message || 'Login gagal. Periksa email dan password Anda.');
+                }
+            } catch (error) {
+                console.error('Login error:', error);
+                alert('Terjadi kesalahan. Silakan coba lagi.');
+            } finally {
+                button.disabled = false;
+                button.innerHTML = 'Login';
+            }
+        }
+
+        async function handleRegister(event) {
+            event.preventDefault();
+            
+            const firstName = document.getElementById('registerFirstName').value;
+            const lastName = document.getElementById('registerLastName').value;
+            const email = document.getElementById('registerEmail').value;
+            const phone = document.getElementById('registerPhone').value;
+            const role = document.getElementById('registerRole').value;
+            const password = document.getElementById('registerPassword').value;
+            const confirmPassword = document.getElementById('registerConfirmPassword').value;
+            const terms = document.getElementById('registerTerms').checked;
+            
+            // Validasi
+            if (password.length < 8) {
+                alert('Password minimal 8 karakter');
+                return;
+            }
+            
+            if (password !== confirmPassword) {
+                alert('Konfirmasi password tidak cocok');
+                return;
+            }
+            
+            if (!terms) {
+                alert('Anda harus menyetujui Syarat & Ketentuan');
+                return;
+            }
+            
+            const button = document.getElementById('registerButton');
+            
+            // Show loading
+            button.disabled = true;
+            button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Memproses...';
+            
+            try {
+                const result = await callAPI('registerUser', {
+                    name: firstName + ' ' + lastName,
+                    email,
+                    phone,
+                    role,
+                    password
+                });
+                
+                if (result.success) {
+                    alert('Pendaftaran berhasil! Silakan login.');
+                    switchModal('login');
+                    document.getElementById('registerForm').reset();
+                } else {
+                    alert(result.message || 'Pendaftaran gagal');
+                }
+            } catch (error) {
+                console.error('Register error:', error);
+                alert('Terjadi kesalahan. Silakan coba lagi.');
+            } finally {
+                button.disabled = false;
+                button.innerHTML = 'Daftar';
+            }
+        }
+
+        // ==================== MODAL CONTROLS ====================
+        function showModal(type) {
+            if (type === 'login') {
+                document.getElementById('loginModal').classList.add('active');
+            } else if (type === 'register') {
+                document.getElementById('registerModal').classList.add('active');
+            }
+        }
+
+        function hideModal(type) {
+            if (type === 'login') {
+                document.getElementById('loginModal').classList.remove('active');
+            } else if (type === 'register') {
+                document.getElementById('registerModal').classList.remove('active');
+            }
+        }
+
+        function switchModal(type) {
+            hideModal('login');
+            hideModal('register');
+            showModal(type);
+        }
+
+        // ==================== PASSWORD TOGGLE ====================
+        function togglePassword(inputId) {
+            const input = document.getElementById(inputId);
+            const icon = input.nextElementSibling;
+            
+            if (input.type === 'password') {
+                input.type = 'text';
+                icon.classList.remove('fa-eye');
+                icon.classList.add('fa-eye-slash');
+            } else {
+                input.type = 'password';
+                icon.classList.remove('fa-eye-slash');
+                icon.classList.add('fa-eye');
+            }
+        }
+
+        // ==================== NAVIGATION ====================
+        function toggleMobileMenu() {
+            const navRight = document.getElementById('navRight');
+            const menuBtn = document.querySelector('.mobile-menu-btn');
+            const icon = menuBtn.querySelector('i');
+            
+            navRight.classList.toggle('show');
+            
+            if (navRight.classList.contains('show')) {
+                icon.classList.remove('fa-bars');
+                icon.classList.add('fa-times');
+            } else {
+                icon.classList.remove('fa-times');
+                icon.classList.add('fa-bars');
+            }
+        }
+
+        function closeMobileMenu() {
+            const navRight = document.getElementById('navRight');
+            const menuBtn = document.querySelector('.mobile-menu-btn');
+            const icon = menuBtn.querySelector('i');
+            
+            if (window.innerWidth <= 992) {
+                navRight.classList.remove('show');
+                icon.classList.remove('fa-times');
+                icon.classList.add('fa-bars');
+            }
+        }
+
+        function scrollToTop() {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // ==================== UTILITY FUNCTIONS ====================
+        function forgotPassword() {
+            alert('Fitur lupa password akan segera hadir!');
+        }
+
+        function watchDemo() {
+            alert('Demo video akan segera hadir!');
+        }
+
+        function showComingSoon() {
+            alert('Fitur ini akan segera hadir!');
+        }
+
+        // ==================== FLOATING CTA & BACK TO TOP ====================
+        window.addEventListener('scroll', () => {
+            const floatingCTA = document.getElementById('floatingCTA');
+            const backToTop = document.getElementById('backToTop');
+            
+            if (window.scrollY > 500) {
+                floatingCTA.classList.add('show');
+                backToTop.classList.add('show');
+            } else {
+                floatingCTA.classList.remove('show');
+                backToTop.classList.remove('show');
+            }
+        });
+
+        // Close modal when clicking outside
+        window.addEventListener('click', (event) => {
+            if (event.target.classList.contains('modal')) {
+                event.target.classList.remove('active');
+            }
+        });
+
+        // ==================== INITIALIZATION ====================
+        document.addEventListener('DOMContentLoaded', function() {
+            // Initialize Particles.js
+            if (typeof particlesJS !== 'undefined') {
+                particlesJS('particles-js', {
+                    particles: {
+                        number: { value: 80, density: { enable: true, value_area: 800 } },
+                        color: { value: '#ffffff' },
+                        shape: { type: 'circle' },
+                        opacity: { value: 0.5, random: false },
+                        size: { value: 3, random: true },
+                        line_linked: {
+                            enable: true,
+                            distance: 150,
+                            color: '#ffffff',
+                            opacity: 0.4,
+                            width: 1
+                        },
+                        move: {
+                            enable: true,
+                            speed: 6,
+                            direction: 'none',
+                            random: false,
+                            straight: false,
+                            out_mode: 'out',
+                            bounce: false
+                        }
+                    },
+                    interactivity: {
+                        detect_on: 'canvas',
+                        events: {
+                            onhover: { enable: true, mode: 'repulse' },
+                            onclick: { enable: true, mode: 'push' },
+                            resize: true
+                        }
+                    },
+                    retina_detect: true
+                });
+            }
+            
+            // Initialize Typed.js
+            if (typeof Typed !== 'undefined') {
+                new Typed('.typed-text', {
+                    strings: ['Investasi', 'Kemitraan', 'Modal Usaha'],
+                    typeSpeed: 100,
+                    backSpeed: 60,
+                    loop: true
+                });
+            }
+            
+            // Load public stats
+            loadPublicStats();
+            
+            // Auto refresh feed every 30 seconds
+            setInterval(loadPublicStats, 30000);
+        });
+    </script>
+</body>
+</html>

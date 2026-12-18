@@ -1,0 +1,6 @@
+{
+  "name": "MIK Apps",
+  "description": "Platform Manajemen Investasi Kemitraan dengan dashboard real-time, kontrol akses berbasis peran, dan dukungan PWA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
